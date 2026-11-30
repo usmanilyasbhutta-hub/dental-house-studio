@@ -36,6 +36,7 @@
     "@remotion/shapes": "^4.0.541",
     "@remotion/three": "^4.0.541",
     "@remotion/transitions": "^4.0.541",
+    "@sparkjsdev/spark": "^2.4.0",
     "lottie-web": "^5.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
