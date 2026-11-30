@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np, cv2, pycolmap
 
 ROOT = Path(__file__).resolve().parent.parent
-D = ROOT / "public/footage/realmap/sfm"
+D = Path("/home/user/work/sfm")  # outside public/: Remotion copies public/ into every render bundle
 IMG, MSK = D / "images", D / "masks"
 if "--skip-extract" not in sys.argv:
     IMG.mkdir(parents=True, exist_ok=True); MSK.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(ROOT / "public/footage/arrival/raw.mov"), "-vf", "fps=3,scale=1080:-2",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-t", "50", "-i", str(ROOT / "public/footage/arrival/raw.mov"), "-vf", "fps=4,scale=1080:-2",
                     "-q:v", "2", str(IMG / "f%04d.jpg")], check=True)
     for p in sorted(IMG.glob("*.jpg")):
         h, w = cv2.imread(str(p)).shape[:2]
@@ -24,10 +24,11 @@ if db.exists(): db.unlink()
 ro = pycolmap.ImageReaderOptions(); ro.mask_path = str(MSK); ro.camera_model = "SIMPLE_RADIAL"
 pycolmap.extract_features(db, IMG, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=ro)
 print("features done", flush=True)
-mo = pycolmap.SequentialPairingOptions(); mo.overlap = 12; mo.quadratic_overlap = True
+mo = pycolmap.SequentialPairingOptions(); mo.overlap = 20; mo.quadratic_overlap = True
 pycolmap.match_sequential(db, pairing_options=mo)
 print("matching done", flush=True)
 out = D / "model"; out.mkdir(exist_ok=True)
-recs = pycolmap.incremental_mapping(db, IMG, out)
+# global SfM (GLOMAP-style) copes better with forward-driving video than incremental mapping
+recs = pycolmap.global_mapping(db, IMG, out)
 for k, r in recs.items():
     print("model", k, "images", r.num_reg_images(), "points", r.num_points3D(), flush=True)
