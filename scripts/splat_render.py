@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 C0 = 0.28209479177387814
 
 
-def load(path=SCENE / "3DGS.ply", min_opacity=0.02):
+def load(path=SCENE / "3DGS.ply", min_opacity=0.02, max_scale=None):
     v = PlyData.read(str(path))["vertex"].data
     xyz = np.stack([v["x"], v["y"], v["z"]], 1).astype(np.float32)
     rgb = np.clip(0.5 + C0 * np.stack([v["f_dc_0"], v["f_dc_1"], v["f_dc_2"]], 1), 0, 1).astype(np.float32)
@@ -29,6 +29,8 @@ def load(path=SCENE / "3DGS.ply", min_opacity=0.02):
     q = np.stack([v["rot_0"], v["rot_1"], v["rot_2"], v["rot_3"]], 1).astype(np.float32)
     q /= np.linalg.norm(q, axis=1, keepdims=True) + 1e-12
     keep = op > min_opacity
+    if max_scale is not None:
+        keep &= sc.max(1) < max_scale        # drop big faint smear splats (floaters)
     xyz, rgb, op, sc, q = xyz[keep], rgb[keep], op[keep], sc[keep], q[keep]
     w, x, y, z = q.T
     R = np.stack([
@@ -80,7 +82,7 @@ def raster(order, u, v, ca, cb, cc, rad, rgb, op, W, H, bg):
     return img
 
 
-def render(scene, Rcw, C, fy, W=540, H=960, near=0.05, bg=(0.75, 0.84, 0.92)):
+def render(scene, Rcw, C, fy, W=540, H=960, near=0.05, bg=(0.75, 0.84, 0.92), near_cull=0.0):
     """Rcw: camera-to-world rotation (OpenCV axes), C: camera centre, fy: focal (px) at this resolution."""
     xyz, rgb, op, cov = scene
     Rwc = Rcw.T
@@ -88,7 +90,7 @@ def render(scene, Rcw, C, fy, W=540, H=960, near=0.05, bg=(0.75, 0.84, 0.92)):
     z = t[:, 2]
     fx = fy
     cx, cy = W / 2, H / 2
-    ok = z > near
+    ok = z > max(near, near_cull)            # floaters close to the camera path are reconstruction noise
     u = fx * t[:, 0] / np.maximum(z, 1e-6) + cx
     v = fy * t[:, 1] / np.maximum(z, 1e-6) + cy
     ok &= (u > -W * 0.3) & (u < W * 1.3) & (v > -H * 0.3) & (v < H * 1.3)
@@ -143,7 +145,7 @@ if __name__ == "__main__" and sys.argv[1] == "still":
 
 
 # ---- drone flight through the scan: smoothed real drive path, raised a little, tilted down ----------------------------------
-def flight(n_frames=165, start=2, end=286, raise_=0.13, pitch=9.0, W=810, H=1440, out=Path("/home/user/work/kiri/flight")):
+def flight(n_frames=165, start=2, end=286, raise_=0.05, pitch=5.0, W=810, H=1440, out=Path("/home/user/work/kiri/flight")):
     scene = load(); cams = cameras()
     P = np.array([c["position"] for c in cams], np.float64)
     Ys = np.array([np.array(c["rotation"])[:, 1] for c in cams])   # camera y (down) axes in world
