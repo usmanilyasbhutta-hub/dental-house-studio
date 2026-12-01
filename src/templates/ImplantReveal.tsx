@@ -33,6 +33,9 @@ export type ImplantRevealProps = {
   section: { halfWidth: number; gumAbove: number; belowApex: number }; // cross-section slab (px)
   /** How the tissue reveals the implant: cut-away cross-section, soft fade, or glass gum over a smooth bone silhouette. */
   look?: "section" | "fade" | "glass";
+  /** "projected": the GLB crown fitted + painted from the photo. "anatomic": a crown built from the patient's traced
+   *  occlusal outline (needs a straight-down occlusal photo): real occlusal surface on top, proper axial walls. */
+  crownBuild?: "projected" | "anatomic";
 };
 
 /** Case implant-molar-2026-12: buccal photo of the finished implant crown (photo is gitignored). */
@@ -235,6 +238,151 @@ function projectPatientCrown(p: ImplantRevealProps, model: THREE.Group, photo: T
   });
 }
 
+/**
+ * Anatomic crown from an occlusal photo. The top is the patient's real occlusal surface (the photo's own pixels,
+ * on a gently domed table shaped by the traced outline). The axial walls (buccal, lingual, mesial, distal) are built
+ * with a molar profile: slight bulge at the height of contour, then a taper to a round cervical margin on the abutment.
+ * Wall colour comes from the crown's own edge pixels, a little warmer toward the cervical third.
+ */
+export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, photo: THREE.Texture, cv: HTMLCanvasElement) {
+  const { outer, tilt, cam } = rig(p);
+  const o = new THREE.Object3D();
+  o.position.copy(outer.position);
+  o.rotation.z = outer.rotZ;
+  const m = new THREE.Object3D();
+  m.rotation.x = tilt;
+  o.add(m);
+  const spin = new THREE.Object3D();
+  spin.rotation.y = THREE.MathUtils.degToRad(p.spinDeg);
+  m.add(spin);
+  const pivot = new THREE.Object3D(); // = the model root's space
+  pivot.position.y = -ANCHOR_Y_CROWN_MID;
+  spin.add(pivot);
+  o.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
+
+  const yTop = 19.4, yCerv = 11.4; // occlusal table and cervical margin (mm, model space; abutment top ≈ 14.6)
+  const P0 = new THREE.Vector3(0, yTop, 0).applyMatrix4(pivot.matrixWorld);
+  const N = new THREE.Vector3(0, 1, 0).transformDirection(pivot.matrixWorld);
+  const unproject = (x: number, y: number) => {
+    const d = new THREE.Vector3((x / W) * 2 - 1, -((y / H) * 2 - 1), 0.5).unproject(cam).sub(cam.position).normalize();
+    const t = P0.clone().sub(cam.position).dot(N) / d.dot(N);
+    return cam.position.clone().add(d.multiplyScalar(t)).applyMatrix4(toRoot);
+  };
+  const toScreenPx = (v: THREE.Vector3) => {
+    const w = v.clone().applyMatrix4(pivot.matrixWorld).project(cam);
+    return { x: (w.x * 0.5 + 0.5) * W, y: (-w.y * 0.5 + 0.5) * H };
+  };
+
+  // outline resampled evenly
+  const M = 72;
+  const poly = p.crownOutline;
+  const seg = poly.map((q, i) => Math.hypot(poly[(i + 1) % poly.length][0] - q[0], poly[(i + 1) % poly.length][1] - q[1]));
+  const per = seg.reduce((a, b) => a + b, 0);
+  const ring: Pt[] = [];
+  for (let k = 0; k < M; k++) {
+    let d = (k / M) * per, i = 0;
+    while (d > seg[i]) { d -= seg[i]; i++; }
+    const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+    ring.push({ x: x1 + ((x2 - x1) * d) / seg[i], y: y1 + ((y2 - y1) * d) / seg[i] });
+  }
+  const c = ring.reduce((a, q) => ({ x: a.x + q.x / M, y: a.y + q.y / M }), { x: 0, y: 0 });
+  // cusps: a lower molar has five; the rim rises at each cusp and dips at the grooves between them
+  const cusp = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
+
+  // --- occlusal table: rings from the centre outward (fossa low, cusp ridge high, rounded edge down)
+  const TABLE = 0.88; // occlusal table vs the traced outline (= height of contour seen from above)
+  const F = [0, 0.3, 0.55, 0.75, 0.9, 1.0].map((x) => x * TABLE);
+  const Hh = [-0.8, -0.35, 0.0, -0.05, -0.35, -0.8];
+  const topPos: number[] = [], topUv: number[] = [], topIdx: number[] = [];
+  const push = (v: THREE.Vector3) => {
+    topPos.push(v.x, v.y, v.z);
+    const q = toScreenPx(v);
+    topUv.push(q.x / W, 1 - q.y / H);
+  };
+  { const v = unproject(c.x, c.y); v.y = yTop + Hh[0]; push(v); }
+  for (let r = 1; r < F.length; r++) for (let k = 0; k < M; k++) {
+    const v = unproject(c.x + (ring[k].x - c.x) * F[r], c.y + (ring[k].y - c.y) * F[r]);
+    v.y = yTop + Hh[r] + (F[r] >= 0.55 * TABLE ? 0.6 * cusp[k] * (F[r] / TABLE) : 0);
+    push(v);
+  }
+  for (let k = 0; k < M; k++) topIdx.push(0, 1 + k, 1 + ((k + 1) % M));
+  for (let r = 1; r < F.length - 1; r++) for (let k = 0; k < M; k++) {
+    const a = 1 + (r - 1) * M + k, b = 1 + (r - 1) * M + ((k + 1) % M), a2 = a + M, b2 = b + M;
+    topIdx.push(a, a2, b, b, a2, b2);
+  }
+  const topGeo = new THREE.BufferGeometry();
+  topGeo.setAttribute("position", new THREE.Float32BufferAttribute(topPos, 3));
+  topGeo.setAttribute("uv", new THREE.Float32BufferAttribute(topUv, 2));
+  topGeo.setIndex(topIdx);
+  topGeo.computeVertexNormals();
+
+  // --- axial walls: from the occlusal edge down to a round cervical margin
+  const C = unproject(c.x, c.y);
+  const edge = ring.map((q) => unproject(q.x, q.y));
+  const rad = edge.map((v) => Math.hypot(v.x - C.x, v.z - C.z));
+  const meanR = rad.reduce((a, b) => a + b, 0) / M;
+  const Tt = [0, 0.1, 0.25, 0.42, 0.6, 0.75, 0.88, 0.96, 1];
+  const S = [TABLE, 0.965, 1.0, 0.99, 0.95, 0.86, 0.74, 0.64, 0.6]; // out to the height of contour, then the cervical taper
+  const wallPos: number[] = [], wallIdx: number[] = [];
+  for (let r = 0; r < Tt.length; r++) {
+    const t = Tt[r], w = Math.pow(t, 1.4);
+    for (let k = 0; k < M; k++) {
+      const yEdge = yTop + Hh[Hh.length - 1] + 0.6 * cusp[k];
+      const y = yEdge - t * (yEdge - yCerv);
+      const dx = edge[k].x - C.x, dz = edge[k].z - C.z, l = Math.hypot(dx, dz) || 1;
+      const fx = dx * (1 - w) + (dx / l) * meanR * w, fz = dz * (1 - w) + (dz / l) * meanR * w;
+      wallPos.push(C.x + fx * S[r], y, C.z + fz * S[r]);
+    }
+  }
+  for (let r = 0; r < Tt.length - 1; r++) for (let k = 0; k < M; k++) {
+    const a = r * M + k, b = r * M + ((k + 1) % M), a2 = a + M, b2 = b + M;
+    wallIdx.push(a, b, a2, b, b2, a2);
+  }
+  const base = wallPos.length / 3; // cervical cap (sits on the abutment, mostly hidden)
+  wallPos.push(C.x, yCerv, C.z);
+  for (let k = 0; k < M; k++) wallIdx.push(base, (Tt.length - 1) * M + ((k + 1) % M), (Tt.length - 1) * M + k);
+  const wallGeo = new THREE.BufferGeometry();
+  wallGeo.setAttribute("position", new THREE.Float32BufferAttribute(wallPos, 3));
+  wallGeo.setIndex(wallIdx);
+  wallGeo.computeVertexNormals();
+  {
+    // UVs: where the camera saw the wall (from above), the photo's own pixels; undercuts it never saw sample the
+    // crown's extended shading just outside the outline. Colour: 1.0 where seen (exact at rest), baked light below.
+    const pos = wallGeo.attributes.position as THREE.BufferAttribute, nor = wallGeo.attributes.normal as THREE.BufferAttribute;
+    const nm = new THREE.Matrix3().getNormalMatrix(pivot.matrixWorld);
+    const L = new THREE.Vector3(-0.35, 0.75, 0.55).normalize();
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), w = new THREE.Vector3();
+    const uv: number[] = [], cols: number[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      w.fromBufferAttribute(pos, i).applyMatrix4(pivot.matrixWorld);
+      n.fromBufferAttribute(nor, i);
+      const lambert = Math.max(0, n.dot(L));
+      n.applyMatrix3(nm).normalize();
+      const facing = n.dot(v.copy(cam.position).sub(w).normalize());
+      w.project(cam);
+      const q = { x: (w.x * 0.5 + 0.5) * W, y: (-w.y * 0.5 + 0.5) * H };
+      const k = 1 + Math.max(0, 0.35 - facing) * 0.9;
+      uv.push((c.x + (q.x - c.x) * k) / W, 1 - (c.y + (q.y - c.y) * k) / H);
+      const seen = THREE.MathUtils.smoothstep(facing, 0.05, 0.35);
+      const shade = THREE.MathUtils.lerp(0.8 + 0.3 * lambert, 1, seen);
+      cols.push(shade, shade, shade);
+    }
+    wallGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    wallGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+  }
+
+  // unlit + not tone-mapped: at rest the crown shows the photo's pixels exactly
+  const top = new THREE.Mesh(topGeo, new THREE.MeshBasicMaterial({ map: photo, transparent: true, toneMapped: false, side: THREE.DoubleSide }));
+  const walls = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map: photo, vertexColors: true, transparent: true, toneMapped: false, side: THREE.DoubleSide }));
+  const old = model.getObjectByName("Crown");
+  if (old) model.remove(old);
+  const crown = new THREE.Group();
+  crown.name = "Crown";
+  crown.add(top, walls);
+  model.add(crown);
+}
+
 export const useModel = (src: string, p: ImplantRevealProps) => {
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const [handle] = useState(() => delayRender("load implant GLB"));
@@ -289,7 +437,8 @@ export const useModel = (src: string, p: ImplantRevealProps) => {
           ctx.drawImage(only, 0, 0);
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
-          projectPatientCrown(p, root, tex);
+          if (p.crownBuild === "anatomic") buildAnatomicCrown(p, root, tex, cv);
+          else projectPatientCrown(p, root, tex);
           setScene(root);
           continueRender(handle);
         });

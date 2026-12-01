@@ -1,6 +1,6 @@
 # Project map (generated: `python3 scripts/project_map.py`; do not edit by hand)
 
-147 source files, about 190,668 tokens if read in full. **Read this map first and open only the files a task needs;**
+148 source files, about 194,573 tokens if read in full. **Read this map first and open only the files a task needs;**
 for big files, search (`grep -n`) and read the relevant lines instead of the whole file.
 
 ## Where to look
@@ -94,7 +94,7 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 - `docs/style-profile.md` ~2013tok: Dental House: editing style profile (v1)
 - `docs/style-recipes.md` ~1171tok: Style recipes (our own)
 - `docs/talking-head.md` ~401tok: Talking-head videos
-- `docs/taste.md` ~3046tok: Dental House: taste ledger
+- `docs/taste.md` ~3197tok: Dental House: taste ledger
 
 ### scripts
 - `scripts/analyze_reference.py` ~1586tok: Measure reference videos to learn an editing style. · exports: run, probe, cuts, frames, colour_stats, audio_stats, sheet, main
@@ -170,7 +170,8 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 - `src/templates/ClinicalCase.tsx` ~1644tok: Before/after case. Photos are shown UNWARPED and uncropped (object-fit: contain, · exports: ClinicalCase · used by 1
 - `src/templates/Diagram.tsx` ~5664tok ⚠: Content area below the title (inside the safe zone). · exports: Diagram · used by 1
 - `src/templates/Education.tsx` ~920tok: — · exports: Education · used by 1
-- `src/templates/ImplantReveal.tsx` ~8298tok ⚠: Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01). · exports: IMPLANT_REVEAL_FRAMES, ImplantRevealProps, implantRevealDefaults, W, H, FOV, io, out… · used by 1
+- `src/templates/ImplantReveal.tsx` ~10342tok ⚠: Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01). · exports: IMPLANT_REVEAL_FRAMES, ImplantRevealProps, implantRevealDefaults, W, H, FOV, io, out… · used by 2
+- `src/templates/ImplantRevealOcclusal.tsx` ~1710tok: Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real · exports: IMPLANT_OCCLUSAL_FRAMES, ImplantOcclusalProps, implantOcclusalDefaults, ImplantRevealOcclusal · used by 1
 - `src/templates/MapRoute.tsx` ~4552tok ⚠: Timeline in frames, derived from the brief (single source of truth for camera, route and overlays). · exports: MapRoute · used by 1
 - `src/templates/Offer.tsx` ~1220tok: — · exports: Offer · used by 1
 - `src/templates/PhotoLayout.tsx` ~3126tok: Content box (inside the safe area): photos never leave it. · exports: PhotoSize, PhotoLayout, photoSizes · used by 3

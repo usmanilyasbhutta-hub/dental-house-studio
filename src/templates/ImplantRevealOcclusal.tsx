@@ -1,13 +1,12 @@
 /**
- * Implant reveal, OCCLUSAL view: one continuous shot looking down on the patient's real crown
- * (storyboard approved 2026-12-01).
- * 1 real photo → 2 gum fades + crown turns see-through (patient's crown, camera-projected) → 3 the gum dissolves
- * into the patient's real cover-screw photo (same site, hand-aligned) → 4 photo defocuses, the 3D view tips ~35°
- * → 5 parts rise along the long axis + handwritten labels → 6 reseat → 7 tips back, crown lands on the real crown →
- * 8 last frame == first frame.
+ * Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real
+ * occlusal photo.
+ * 1 real photo → 2 background softly blurs; the patient's crown (anatomic: real occlusal surface + proper axial
+ * walls) takes over invisibly → 3 the crown rises out of the mouth carrying the whole implant assembly →
+ * 4 the assembly turns so the viewer sees it from the side → 5 explodes along the long axis → 6 handwritten labels →
+ * 7 exact reverse: reassembles, turns back, descends into the photo, background sharpens → last frame == first.
  *
- * Shares the engine (GLB, crown projection, labels) with ImplantReveal. Photos are never regenerated or retouched;
- * the cover-screw photo is only rotated/scaled uniformly to line up with the neighbouring teeth.
+ * Shares the engine (GLB, crown build, labels) with ImplantReveal. The photo is never regenerated or retouched.
  */
 import React, { useMemo } from "react";
 import { AbsoluteFill, Easing, Img, staticFile, useCurrentFrame } from "remotion";
@@ -20,20 +19,20 @@ import {
 export const IMPLANT_OCCLUSAL_FRAMES = 450; // 15 s @ 30 fps
 
 export type ImplantOcclusalProps = ImplantRevealProps & {
-  stagePhoto?: string; // the same site at an earlier stage, already aligned to `photo` (optional)
-  orbitDeg: number; // how far the 3D view tips for the exploded view
-  ghostRadius: number; // px: soft circle around the crown where the gum fades
+  liftTo: { x: number; y: number }; // where the lifted assembly hangs (px)
+  liftPxPerMm: number; // how big it gets once lifted (closer to the viewer)
+  viewTiltDeg: number; // tilt once turned (90 = straight down the axis, 0 = side-on)
+  viewSpinDeg: number; // extra turn about the long axis so it reads as 3D
   labelOffsets: Record<Part, { dx: number; dy: number; side?: "left" | "right" }>;
 };
 
 export const implantOcclusalDefaults: ImplantOcclusalProps = {
   photo: "cases/implant-molar-2026-12/occlusal-final-916.jpg",
-  stagePhoto: "cases/implant-molar-2026-12/occlusal-coverscrew-aligned.jpg",
   model: "models/dhs-implant-assembly.glb",
   site: { x: 680, y: 1125 },
   pxPerMm: 26,
-  axisDeg: 90, // when the view tips, the crown end rises up the screen
-  tiltDeg: 90, // looking straight down the long axis
+  axisDeg: 90, // once turned, the crown is up and the fixture points down
+  tiltDeg: 90, // at rest: looking straight down the long axis
   spinDeg: 0,
   crownOutline: [
     [528, 1040], [540, 1010], [580, 1000], [620, 995], [660, 985], [700, 955], [730, 945], [760, 955], [780, 980],
@@ -41,96 +40,87 @@ export const implantOcclusalDefaults: ImplantOcclusalProps = {
     [760, 1305], [720, 1310], [690, 1305], [660, 1300], [630, 1295], [600, 1285], [580, 1270], [565, 1245], [550, 1220],
     [540, 1190], [530, 1160], [525, 1120], [525, 1080],
   ],
+  crownBuild: "anatomic",
   section: { halfWidth: 130, gumAbove: 70, belowApex: 140 }, // unused in this view
-  look: "fade",
-  orbitDeg: 75,
-  ghostRadius: 250,
+  liftTo: { x: 540, y: 820 },
+  liftPxPerMm: 34,
+  viewTiltDeg: 18,
+  viewSpinDeg: 35,
   labelOffsets: {
-    Crown: { dx: 170, dy: -110 },
-    "Abutment screw": { dx: -70, dy: -40, side: "right" },
-    Abutment: { dx: 150, dy: -30 },
-    "Implant fixture": { dx: -70, dy: -40, side: "right" },
+    Crown: { dx: 200, dy: -60 },
+    "Abutment screw": { dx: -90, dy: -40, side: "right" },
+    Abutment: { dx: 170, dy: -30 },
+    "Implant fixture": { dx: -90, dy: -40, side: "right" },
   },
 };
 
 const T = {
-  pushIn: [15, 110], pullOut: [400, 444],
-  takeover: [45, 55], seeThrough: [55, 100], partsIn: [60, 100],
-  stageIn: [115, 140], stageOut: [165, 188],
-  dim: [185, 210], undim: [395, 420],
-  orbit: [190, 235], orbitBack: [380, 410],
-  explode: [225, 262], reseat: [362, 392],
-  labels: [262, 282, 302, 322], labelsOut: [352, 364],
-  ghostClose: [398, 425], partsOut: [395, 412], crownOff: [424, 434],
+  blur: [32, 80], unblur: [400, 440],
+  takeover: [18, 28], crownOff: [440, 446],
+  lift: [60, 125], land: [395, 432],
+  turn: [112, 170], turnBack: [362, 402],
+  explode: [170, 212], reseat: [334, 366],
+  labels: [212, 232, 252, 272], labelsOut: [320, 332],
 };
+
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
   const f = useCurrentFrame();
-  const model = useModel(p.model, p); // projects the patient's crown at the straight-down view (tilt 90°)
+  const model = useModel(p.model, p); // builds the patient's crown at rest (straight-down view)
 
-  const orbit = r(f, T.orbit[0], T.orbit[1]) * (1 - r(f, T.orbitBack[0], T.orbitBack[1]));
-  const pNow = useMemo(() => ({ ...p, tiltDeg: p.tiltDeg - p.orbitDeg * orbit }), [p, orbit]);
-  const { dist, toScreen } = useMemo(() => rig(pNow), [pNow]);
-
-  const cam = r(f, T.pushIn[0], T.pushIn[1]) * (1 - r(f, T.pullOut[0], T.pullOut[1]));
-  const ghost = r(f, T.seeThrough[0], T.seeThrough[1]) * (1 - r(f, T.ghostClose[0], T.ghostClose[1]));
-  const stage = p.stagePhoto ? r(f, T.stageIn[0], T.stageIn[1]) * (1 - r(f, T.stageOut[0], T.stageOut[1])) : 0;
-  const dim = r(f, T.dim[0], T.dim[1]) * (1 - r(f, T.undim[0], T.undim[1]));
+  const lift = r(f, T.lift[0], T.lift[1], 0, 1, Easing.bezier(0.5, 0, 0.2, 1)) * (1 - r(f, T.land[0], T.land[1], 0, 1, Easing.bezier(0.6, 0, 0.3, 1)));
+  const turn = r(f, T.turn[0], T.turn[1]) * (1 - r(f, T.turnBack[0], T.turnBack[1]));
   const explode = r(f, T.explode[0], T.explode[1], 0, 1, Easing.bezier(0.45, 0, 0.2, 1)) * (1 - r(f, T.reseat[0], T.reseat[1], 0, 1, Easing.bezier(0.5, 0, 0.3, 1)));
+  const blur = r(f, T.blur[0], T.blur[1]) * (1 - r(f, T.unblur[0], T.unblur[1]));
+  const crownOn = r(f, T.takeover[0], T.takeover[1]) * (1 - r(f, T.crownOff[0], T.crownOff[1]));
   const labelFade = 1 - r(f, T.labelsOut[0], T.labelsOut[1]);
 
-  // crown: takes over invisibly (it is the patient's crown), turns see-through, steps aside for the real stage photo,
-  // turns solid for the exploded view, and hands back to the photo at the end
-  const crownOn = r(f, T.takeover[0], T.takeover[1], 0, 1) * (1 - r(f, T.crownOff[0], T.crownOff[1]));
-  const see = r(f, T.seeThrough[0], T.seeThrough[1]) * (1 - r(f, T.dim[0], T.orbit[1]));
-  const crownAlpha = crownOn * (1 - 0.55 * see) * (1 - stage);
-  const parts = r(f, T.partsIn[0], T.partsIn[1]) * (1 - r(f, T.partsOut[0], T.partsOut[1])) * (1 - stage);
-  const show: Record<Part, number> = { Crown: crownAlpha, "Abutment screw": parts, Abutment: parts, "Implant fixture": parts };
+  const pNow = useMemo(() => ({
+    ...p,
+    site: { x: mix(p.site.x, p.liftTo.x, lift), y: mix(p.site.y, p.liftTo.y, lift) },
+    pxPerMm: mix(p.pxPerMm, p.liftPxPerMm, lift),
+    tiltDeg: mix(p.tiltDeg, p.viewTiltDeg, turn),
+    spinDeg: p.spinDeg + p.viewSpinDeg * turn,
+  }), [p, lift, turn]);
+  const { dist, toScreen } = useMemo(() => rig(pNow), [pNow]);
 
-  const sc = 1 + 0.12 * cam;
-  const stageT = `perspective(2400px) rotateX(${2 * cam}deg) scale(${sc})`;
-  const bgFilter = dim > 0 ? `blur(${8 * dim}px) brightness(${1 - 0.45 * dim}) saturate(${1 - 0.3 * dim})` : undefined;
-  const c = p.site;
-  const soft = (rad: number) => `radial-gradient(circle ${rad}px at ${c.x}px ${c.y}px, #000 0%, #000 35%, transparent 100%)`;
+  // the whole assembly travels with the crown; it is hidden under the crown until the turn shows it
+  const show: Record<Part, number> = { Crown: crownOn, "Abutment screw": crownOn, Abutment: crownOn, "Implant fixture": crownOn };
+  const bgFilter = blur > 0 ? `blur(${14 * blur}px) brightness(${1 - 0.4 * blur}) saturate(${1 - 0.25 * blur})` : undefined;
+  const crownPath = "M" + p.crownOutline.map(([x, y]) => `${x},${y}`).join(" L") + " Z";
+  const gone = r(lift, 0.02, 0.25, 0, 1); // once the crown has left, its place in the (blurred) photo fills in
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      <AbsoluteFill style={{ transformOrigin: `${c.x}px ${c.y}px`, transform: stageT }}>
-        <AbsoluteFill style={{ filter: bgFilter }}>
-          <Img src={staticFile(p.photo)} style={{ width: W, height: H, objectFit: "cover" }} />
-          {ghost > 0.001 && (
-            <AbsoluteFill style={{ WebkitMaskImage: soft(p.ghostRadius), maskImage: soft(p.ghostRadius), opacity: ghost }}>
-              <AbsoluteFill style={{ background: "#5a2f2c" }} />
-              <Img src={staticFile(p.photo)} style={{ position: "absolute", width: W, height: H, filter: "blur(3px) saturate(.75) brightness(.9)", opacity: 0.42 }} />
-            </AbsoluteFill>
-          )}
-          {stage > 0.001 && p.stagePhoto && (
-            <AbsoluteFill style={{ WebkitMaskImage: soft(p.ghostRadius * 0.9), maskImage: soft(p.ghostRadius * 0.9), opacity: stage }}>
-              <Img src={staticFile(p.stagePhoto)} style={{ width: W, height: H }} />
-            </AbsoluteFill>
-          )}
-        </AbsoluteFill>
-        {model && (crownAlpha > 0 || parts > 0) && (
-          <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0 }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
-            <CameraRig dist={dist} />
-            <Env />
-            <ambientLight intensity={0.25} />
-            <directionalLight position={[-60, 120, 160]} intensity={2.2} />
-            <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
-            <Assembly p={pNow} model={model} explode={explode} show={show} />
-          </ThreeCanvas>
+      <AbsoluteFill style={{ filter: bgFilter, transform: `scale(${1 + 0.04 * blur})` }}>
+        <Img src={staticFile(p.photo)} style={{ width: W, height: H, objectFit: "cover" }} />
+        {gone > 0 && (
+          <AbsoluteFill style={{ clipPath: `path('${crownPath}')`, opacity: gone }}>
+            <Img src={staticFile(p.photo)} style={{ width: W, height: H, filter: "blur(30px) brightness(.8)", transform: "scale(1.15)", transformOrigin: `${p.site.x}px ${p.site.y}px` }} />
+          </AbsoluteFill>
         )}
-        {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {
-          const to = toScreen(part, ANCHOR_Y[part], explode);
-          const o = p.labelOffsets[part];
-          return <Label key={part} text={part} side={o.side ?? "left"} to={to} at={{ x: to.x + o.dx, y: to.y + o.dy }} start={T.labels[i]} fade={labelFade} />;
-        })}
       </AbsoluteFill>
+      {model && crownOn > 0 && (
+        <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0 }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
+          <CameraRig dist={dist} />
+          <Env />
+          <ambientLight intensity={0.25} />
+          <directionalLight position={[-60, 120, 160]} intensity={2.2} />
+          <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
+          <Assembly p={pNow} model={model} explode={explode} show={show} />
+        </ThreeCanvas>
+      )}
+      {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {
+        const to = toScreen(part, ANCHOR_Y[part], explode);
+        const o = p.labelOffsets[part];
+        return <Label key={part} text={part} side={o.side ?? "left"} to={to} at={{ x: to.x + o.dx, y: to.y + o.dy }} start={T.labels[i]} fade={labelFade} />;
+      })}
       <Img src={staticFile("brand/logo-white.png")} style={{ position: "absolute", top: 70, left: 60, width: 190, opacity: 0.92 }} />
       <div style={{
-        position: "absolute", left: 60, bottom: 400, opacity: ghost * labelFade, fontFamily: "JetBrains Mono", fontSize: 22,
+        position: "absolute", left: 60, bottom: 400, opacity: r(lift, 0.3, 0.8), fontFamily: "JetBrains Mono", fontSize: 22,
         letterSpacing: 2, color: "#F7F8F6", textTransform: "uppercase", textShadow: "0 1px 3px rgba(0,0,0,.7)",
-      }}>{stage > 0.5 ? "Real photo · same site, before the crown" : "Illustration · not to scale"}</div>
+      }}>Illustration · not to scale</div>
     </AbsoluteFill>
   );
 };

@@ -387,8 +387,8 @@
 },
 {
 "file": "docs/taste.md",
-"kb": 11.9,
-"tokens": 3046,
+"kb": 12.5,
+"tokens": 3197,
 "purpose": "Dental House: taste ledger",
 "exports": []
 },
@@ -1183,8 +1183,8 @@
 },
 {
 "file": "src/templates/ImplantReveal.tsx",
-"kb": 32.5,
-"tokens": 8298,
+"kb": 40.4,
+"tokens": 10342,
 "purpose": "Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).",
 "exports": [
 "IMPLANT_REVEAL_FRAMES",
@@ -1200,12 +1200,25 @@
 "Part",
 "ANCHOR_Y",
 "rig",
+"buildAnatomicCrown",
 "useModel",
 "Env",
 "Assembly",
 "CameraRig",
 "Label",
 "ImplantReveal"
+]
+},
+{
+"file": "src/templates/ImplantRevealOcclusal.tsx",
+"kb": 6.7,
+"tokens": 1710,
+"purpose": "Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real",
+"exports": [
+"IMPLANT_OCCLUSAL_FRAMES",
+"ImplantOcclusalProps",
+"implantOcclusalDefaults",
+"ImplantRevealOcclusal"
 ]
 },
 {
@@ -1600,6 +1613,10 @@
 [
 "src/Root.tsx",
 "src/templates/ImplantReveal.tsx"
+],
+[
+"src/Root.tsx",
+"src/templates/ImplantRevealOcclusal.tsx"
 ],
 [
 "src/Root.tsx",
@@ -2124,6 +2141,10 @@
 [
 "src/templates/ImplantReveal.tsx",
 "src/brand.ts"
+],
+[
+"src/templates/ImplantRevealOcclusal.tsx",
+"src/templates/ImplantReveal.tsx"
 ],
 [
 "src/templates/MapRoute.tsx",
