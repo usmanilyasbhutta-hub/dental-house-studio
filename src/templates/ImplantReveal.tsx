@@ -31,6 +31,8 @@ export type ImplantRevealProps = {
   /** Outline of the patient's real crown in the photo (px), traced by hand. The crown itself is used, not a model. */
   crownOutline: [number, number][];
   section: { halfWidth: number; gumAbove: number; belowApex: number }; // cross-section slab (px)
+  /** How the tissue reveals the implant: cut-away cross-section, soft fade, or glass gum over a smooth bone silhouette. */
+  look?: "section" | "fade" | "glass";
 };
 
 /** Case implant-molar-2026-12: buccal photo of the finished implant crown (photo is gitignored). */
@@ -388,7 +390,40 @@ const Section: React.FC<{ s: ReturnType<typeof slab>; fixtureW: number }> = ({ s
   );
 };
 
+/** Soft reveal: the gum and bone around the implant fade (no hard cut), the implant shows through in place. */
+const Ghost: React.FC<{ s: ReturnType<typeof slab>; photo: string; k: number; glass: boolean }> = ({ s, photo, k, glass }) => {
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><defs><filter id='b' x='-20%' y='-20%' width='140%' height='140%'><feGaussianBlur stdDeviation='34'/></filter></defs><path d='${s.path}' fill='white' filter='url(#b)'/></svg>`;
+  const mask = `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+  const [g0, g1] = s.crestLine(s.u0 + 78);
+  const [c0, c1] = s.crestLine(s.u0 - 60);
+  return (
+    <AbsoluteFill style={{ WebkitMaskImage: mask, maskImage: mask, opacity: k }}>
+      <AbsoluteFill style={{ background: glass ? "#151b1a" : "#5a2f2c" }} />
+      <Img src={staticFile(photo)} style={{ position: "absolute", width: W, height: H, filter: glass ? "saturate(.4) brightness(.62)" : "blur(3px) saturate(.75) brightness(.9)", opacity: glass ? 0.35 : 0.42 }} />
+      {glass && (
+        <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <clipPath id="ir-g"><path d={s.path} /></clipPath>
+            <linearGradient id="ir-bone" gradientUnits="userSpaceOnUse" x1={g0.x} y1={g0.y} x2={s.apex.x} y2={s.apex.y}>
+              <stop offset="0" stopColor="#efe4d0" /><stop offset="1" stopColor="#c9b594" />
+            </linearGradient>
+            <filter id="ir-gb"><feGaussianBlur stdDeviation="5" /></filter>
+          </defs>
+          <g clipPath="url(#ir-g)">
+            {/* bone: one smooth, calm silhouette (no texture) */}
+            <polygon points={`${g0.x},${g0.y} ${g1.x},${g1.y} ${s.at(s.L + 400, 400).x},${s.at(s.L + 400, 400).y} ${s.at(s.L + 400, -400).x},${s.at(s.L + 400, -400).y}`} fill="url(#ir-bone)" opacity={0.55} filter="url(#ir-gb)" />
+            {/* gum: translucent pink over the crest */}
+            <polygon points={`${c0.x},${c0.y} ${c1.x},${c1.y} ${g1.x},${g1.y} ${g0.x},${g0.y}`} fill="#e08f8c" opacity={0.45} filter="url(#ir-gb)" />
+          </g>
+          <path d={s.path} fill="none" stroke="#F7F8F6" strokeOpacity={0.35} strokeWidth={3} filter="url(#ir-gb)" />
+        </svg>
+      )}
+    </AbsoluteFill>
+  );
+};
+
 export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
+  const look = p.look ?? "section";
   const f = useCurrentFrame();
   const model = useModel(p.model, p);
   const { dist, toScreen } = useMemo(() => rig(p), [p]);
@@ -457,10 +492,11 @@ export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
               <Img src={staticFile(p.photo)} style={{ width: W, height: H, filter: TISSUE }} />
             </AbsoluteFill>
           )}
-          {sectionOn && <Section s={s} fixtureW={fixtureW} />}
+          {sectionOn && look === "section" && <Section s={s} fixtureW={fixtureW} />}
+          {sectionOn && look !== "section" && <Ghost s={s} photo={p.photo} k={lift} glass={look === "glass"} />}
         </AbsoluteFill>
         {model && (fixtureShow > 0 || assembly > 0) && (
-          <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0, clipPath: assembly > 0.001 ? undefined : clip }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
+          <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0, clipPath: assembly > 0.001 || look !== "section" ? undefined : clip }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
             <CameraRig dist={dist} />
             <Env />
             <ambientLight intensity={0.25} />
@@ -469,14 +505,14 @@ export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
             <Assembly p={p} model={model} explode={explode} show={show} />
           </ThreeCanvas>
         )}
-        {sectionOn && (
+        {sectionOn && look === "section" && (
           <AbsoluteFill style={{ transformOrigin: `${s.at(s.L / 2, 0).x}px ${s.at(s.L / 2, 0).y}px`, transform: sliceT, opacity: 1 - r(k, 0.55, 1, 0, 1, Easing.linear), filter: `drop-shadow(0 ${24 * k}px ${30 * k}px rgba(0,0,0,${0.55 * k}))` }}>
             <AbsoluteFill style={{ clipPath: clip }}>
               <Img src={staticFile(p.photo)} style={{ width: W, height: H }} />
             </AbsoluteFill>
           </AbsoluteFill>
         )}
-        {cutLine > 0.001 && (
+        {cutLine > 0.001 && look === "section" && (
           <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
             <path d={s.path} fill="none" stroke={colors.bronzeLight} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
               strokeDasharray={len} strokeDashoffset={len * (1 - Math.min(1, cutLine))} opacity={Math.min(1, cutLine * 3)}
