@@ -1,11 +1,12 @@
 /**
- * Implant reveal: ONE continuous shot on a real clinical photo.
- * photo → camera move (2.5D, the photo's own pixels) → local cutaway over the implant crown →
- * the owner's Blender implant assembly (GLB) registered at the site → explode along the long axis →
- * handwritten labels → reassemble → cutaway closes → last frame == first frame (seamless loop).
+ * Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).
+ * 1 real photo → 2 cut line drawn along the gum → 3 the buccal half (the photo's own gum, as one slice)
+ * lifts away, revealing a gum/bone cross-section with the implant fixture in bone → 4 full assembly in place →
+ * 5 section dims/defocuses → 6 explode along the long axis + handwritten labels → 7 reseat →
+ * 8 slice returns, camera eases out → 9 last frame == first frame (seamless loop).
  *
- * Honesty: the photo is never regenerated or retouched. Outside the cutaway it is untouched; inside it
- * is only darkened (an X-ray style window). The 3D is labelled "Illustration · not to scale".
+ * Honesty: the photo is never regenerated or retouched; the slice is the photo's own pixels and it returns.
+ * The cross-section is illustrative (typical anatomy, not this patient's CBCT): "Illustration · not to scale".
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { AbsoluteFill, Easing, Img, continueRender, delayRender, interpolate, staticFile, useCurrentFrame } from "remotion";
@@ -16,37 +17,36 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { colors, video } from "../brand";
 
-export const IMPLANT_REVEAL_FRAMES = 360; // 12 s @ 30 fps
+export const IMPLANT_REVEAL_FRAMES = 450; // 15 s @ 30 fps
 
 export type ImplantRevealProps = {
   photo: string; // public/ path of the clinical photo (1080×1920)
   model: string; // public/ path of the GLB
   /** Registration of the model on the photo (tuned by eye against stills). */
-  site: { x: number; y: number }; // pixel where the crown centre sits
+  site: { x: number; y: number }; // pixel of the implant platform at the bone crest (the cut starts here)
   pxPerMm: number;
   axisDeg: number; // screen angle of the crown→apex axis (0 = pointing right, +ve = clockwise/down)
   tiltDeg: number; // how far the crown end tips toward the camera
-  crown: { rx: number; ry: number; rot: number }; // ellipse around the real crown (px)
-  window: { rx: number; ry: number; along: number }; // cutaway ellipse (px); along = centre shift toward apex
+  crown: { x: number; y: number; rx: number; ry: number }; // ellipse around the real crown (px)
+  section: { halfWidth: number; gumAbove: number; belowApex: number }; // cross-section slab (px)
 };
 
 /** Case implant-molar-2026-12: buccal photo of the finished implant crown (photo is gitignored). */
 export const implantRevealDefaults: ImplantRevealProps = {
   photo: "cases/implant-molar-2026-12/buccal-final.jpg",
   model: "models/dhs-implant-assembly.glb",
-  site: { x: 365, y: 968 },
-  pxPerMm: 22,
+  site: { x: 440, y: 1022 },
+  pxPerMm: 29,
   axisDeg: 36,
-  tiltDeg: 50,
-  crown: { rx: 85, ry: 135, rot: 0 },
-  window: { rx: 270, ry: 270, along: 110 },
+  tiltDeg: 20,
+  crown: { x: 365, y: 968, rx: 95, ry: 140 },
+  section: { halfWidth: 130, gumAbove: 70, belowApex: 140 },
 };
 
 const W = video.width;
 const H = video.height;
 const FOV = 20;
-const XRAY = "saturate(.45) brightness(.7) contrast(1.05)";
-const TISSUE = "blur(26px) saturate(.45) brightness(.62)"; // under the crown once the 3D crown takes over
+const TISSUE = "blur(22px) saturate(.7) brightness(.78)"; // fills in behind the real crown while the 3D crown stands in
 const io = Easing.bezier(0.65, 0, 0.35, 1);
 const out = Easing.bezier(0.16, 1, 0.3, 1);
 const r = (f: number, a: number, b: number, from = 0, to = 1, e = io) =>
@@ -54,22 +54,26 @@ const r = (f: number, a: number, b: number, from = 0, to = 1, e = io) =>
 
 /** Timeline (frames). Everything returns to frame-0 state by T.end so the reel loops. */
 const T = {
-  pushIn: [12, 84], pullOut: [292, 346],
-  winOpen: [40, 82], winClose: [312, 344],
-  parts: [56, 88], crownSwapIn: [92, 102], crownSwapOut: [306, 316],
-  explode: [102, 150], reseat: [272, 306],
-  labels: [150, 172, 194, 216], write: 20, labelsOut: [262, 274],
-  end: 360,
+  pushIn: [15, 120], pullOut: [400, 444],
+  cutLine: [45, 90], cutLineOut: [150, 170], cutLineBack: [405, 425], cutLineGone: [430, 444],
+  lift: [90, 165], drop: [405, 438],
+  assembly: [165, 190], crownSolid: [205, 225], disassemble: [392, 410],
+  dim: [210, 240], undim: [380, 405],
+  explode: [222, 262], reseat: [362, 395],
+  labels: [262, 282, 302, 322], write: 20, labelsOut: [352, 364],
+  end: 450,
 };
 
 // Part offsets along the long axis when exploded (mm, model +Y = toward the crown).
 const PARTS = ["Crown", "Abutment screw", "Abutment", "Implant fixture"] as const;
 type Part = (typeof PARTS)[number];
 // Clearances: abutment top 14.6, screw 7.1–12.7, crown base 11.3 (mm, assembled).
-const EXPLODE: Record<Part, number> = { Crown: 14.5, "Abutment screw": 11.5, Abutment: 3, "Implant fixture": 0 };
+const EXPLODE: Record<Part, number> = { Crown: 13.5, "Abutment screw": 11, Abutment: 2.8, "Implant fixture": 0 };
+// The explode is centred on the assembly (everything slides back by this much) so it fits the frame.
+const EXPLODE_CENTRE = 7;
 // Point on each part (model space, mm, after its own node offset) that its leader line touches.
 const ANCHOR_Y: Record<Part, number> = { Crown: 14.5, "Abutment screw": 10.5, Abutment: 12.0, "Implant fixture": 4.5 };
-const ANCHOR_Y_CROWN_MID = 14; // model point placed on the photo's crown centre
+const ANCHOR_Y_CROWN_MID = 10.76; // model point (fixture platform) placed on p.site
 
 /** Builds the same transform chain the 3D scene uses, so labels can be projected in 2D. */
 function rig(p: ImplantRevealProps) {
@@ -91,7 +95,7 @@ function rig(p: ImplantRevealProps) {
     const m = new THREE.Object3D();
     m.rotation.x = tilt; // +Y tips toward +Z (camera)
     o.add(m);
-    const v = new THREE.Vector3(0, y - ANCHOR_Y_CROWN_MID + EXPLODE[part] * explode, 0);
+    const v = new THREE.Vector3(0, y - ANCHOR_Y_CROWN_MID + (EXPLODE[part] - EXPLODE_CENTRE) * explode, 0);
     o.updateMatrixWorld(true);
     m.localToWorld(v);
     v.project(cam);
@@ -153,7 +157,7 @@ const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: n
     const part = c.name.replace(/_/g, " ") as Part; // GLTFLoader turns spaces into underscores
     if (!(part in EXPLODE)) return;
     if (c.userData.y0 === undefined) c.userData.y0 = c.position.y;
-    c.position.y = c.userData.y0 + EXPLODE[part] * explode;
+    c.position.y = c.userData.y0 + (EXPLODE[part] - EXPLODE_CENTRE) * explode;
     c.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
@@ -213,90 +217,175 @@ const Label: React.FC<{ text: string; at: { x: number; y: number }; to: { x: num
   );
 };
 
+
+type Pt = { x: number; y: number };
+const add = (a: Pt, b: Pt, k = 1): Pt => ({ x: a.x + b.x * k, y: a.y + b.y * k });
+
+/** The cross-section slab along the implant axis, in photo pixels. */
+function slab(p: ImplantRevealProps, toScreen: ReturnType<typeof rig>["toScreen"]) {
+  const top = toScreen("Implant fixture", ANCHOR_Y_CROWN_MID, 0);
+  const apex = toScreen("Implant fixture", 0, 0);
+  const L = Math.hypot(apex.x - top.x, apex.y - top.y);
+  const d = { x: (apex.x - top.x) / L, y: (apex.y - top.y) / L };
+  const n = { x: -d.y, y: d.x };
+  const at = (u: number, v: number) => add(add(top, d, u), n, v);
+  const { halfWidth: w, gumAbove: g, belowApex: b } = p.section;
+  const u0 = -g, u1 = L + b, wb = w * 1.22;
+  // organic jaw section: scalloped gum crest → sides that swell into the body of the jaw → broad rounded base
+  const crestU = (t: number) => u0 + 26 - 26 * Math.sin(Math.PI * t) + 6 * Math.sin(5 * t); // higher at the middle (papilla-free crest)
+  const sideU0 = u0 + 26, sideU1 = u1 - wb * 0.85;
+  const width = (t: number) => w + (wb - w) * Math.sin((Math.PI / 2) * t) + 6 * Math.sin(7 * t);
+  const pts: Pt[] = [];
+  for (let i = 0; i <= 16; i++) { const t = i / 16; pts.push(at(crestU(t), -w + 2 * w * t)); }
+  for (let i = 1; i <= 12; i++) { const t = i / 12; pts.push(at(sideU0 + (sideU1 - sideU0) * t, width(t))); }
+  for (let i = 1; i < 16; i++) { const a = (i / 16) * Math.PI; pts.push(at(sideU1 + Math.sin(a) * wb * 0.85, wb * Math.cos(a))); }
+  for (let i = 0; i <= 12; i++) { const t = 1 - i / 12; pts.push(at(sideU0 + (sideU1 - sideU0) * t, -width(t) * 0.97)); }
+  const path = "M" + pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(" L") + " Z";
+  const crestLine = (u: number) => [at(u, -wb * 1.3), at(u, wb * 1.3)];
+  return { top, apex, d, n, L, at, path, crestLine, u0 };
+}
+
+const Section: React.FC<{ s: ReturnType<typeof slab>; fixtureW: number }> = ({ s, fixtureW }) => {
+  const [g0, g1] = s.crestLine(s.u0 + 78); // gum/bone boundary (gum ≈ 2–3 mm over the crest)
+  const band = (u: number) => s.crestLine(u);
+  const [c0, c1] = band(s.u0 - 60);
+  return (
+    <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+      <defs>
+        <clipPath id="ir-slab"><path d={s.path} /></clipPath>
+        <filter id="ir-trab" x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="turbulence" baseFrequency="0.045" numOctaves={3} seed={11} />
+          <feColorMatrix type="matrix" values="0 0 0 0 0.69  0 0 0 0 0.40  0 0 0 0 0.36  0 0 0 -3.2 1.35" />
+        </filter>
+        <filter id="ir-soft"><feGaussianBlur stdDeviation="9" /></filter>
+        <filter id="ir-soft2"><feGaussianBlur stdDeviation="3" /></filter>
+        <linearGradient id="ir-gum" gradientUnits="userSpaceOnUse" x1={c0.x} y1={c0.y} x2={g0.x} y2={g0.y}>
+          <stop offset="0" stopColor="#d98a86" />
+          <stop offset="1" stopColor="#b85d5c" />
+        </linearGradient>
+      </defs>
+      <g clipPath="url(#ir-slab)">
+        {/* cancellous bone: marrow + trabeculae */}
+        <rect x={0} y={0} width={W} height={H} fill="#e4d3b8" />
+        <rect x={0} y={0} width={W} height={H} filter="url(#ir-trab)" />
+        {/* cortical shell along the cut edge */}
+        <path d={s.path} fill="none" stroke="#efe5d2" strokeWidth={34} />
+        <path d={s.path} fill="none" stroke="#d9cbb0" strokeWidth={26} strokeOpacity={0.5} filter="url(#ir-soft2)" />
+        {/* crestal cortical plate */}
+        <line x1={g0.x} y1={g0.y} x2={g1.x} y2={g1.y} stroke="#efe5d2" strokeWidth={22} />
+        {/* gingiva over the crest */}
+        <polygon points={`${c0.x},${c0.y} ${c1.x},${c1.y} ${g1.x},${g1.y} ${g0.x},${g0.y}`} fill="url(#ir-gum)" />
+        <line x1={g0.x} y1={g0.y} x2={g1.x} y2={g1.y} stroke="#f2ddc9" strokeWidth={3} strokeOpacity={0.6} transform={`translate(${-s.d.x * 11},${-s.d.y * 11})`} />
+        {/* bone–implant contact shadow (osteotomy) */}
+        <line x1={s.top.x} y1={s.top.y} x2={s.apex.x} y2={s.apex.y} stroke="#2a1512" strokeWidth={fixtureW * 1.12} strokeLinecap="round" strokeOpacity={0.55} filter="url(#ir-soft2)" />
+        {/* depth: the cut face falls off toward its edges */}
+        <path d={s.path} fill="none" stroke="#3a1d16" strokeOpacity={0.22} strokeWidth={70} filter="url(#ir-soft)" />
+      </g>
+    </svg>
+  );
+};
+
 export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
   const f = useCurrentFrame();
   const model = useModel(p.model);
   const { dist, toScreen } = useMemo(() => rig(p), [p]);
+  const s = useMemo(() => slab(p, toScreen), [p, toScreen]);
+  const fixtureW = 4.9 * p.pxPerMm;
 
-  // ---- camera move (2.5D on the real photo; identity at both ends of the loop)
+  // camera: 2.5D move on the real photo, identity at both ends of the loop
   const cam = r(f, T.pushIn[0], T.pushIn[1]) * (1 - r(f, T.pullOut[0], T.pullOut[1]));
-  const scale = 1 + 0.14 * cam;
-  const rotY = -5 * cam;
-  const rotX = 3 * cam;
-  
+  const ox = (s.top.x + s.apex.x) / 2 - 40;
+  const oy = (s.top.y + s.apex.y) / 2 - 40;
+  // while exploded, the camera drifts to centre the whole assembly and eases back
+  const mid = (() => { const a = toScreen("Crown", 17, 1), b = toScreen("Implant fixture", 0, 1); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; })();
+  const rec = r(f, T.dim[0], T.explode[1]) * (1 - r(f, T.reseat[0], T.undim[1]));
+  const tx = (W / 2 - mid.x) * rec * 0.25, ty = (H / 2 - 40 - mid.y) * rec * 0.25;
+  const sc = 1 + 0.16 * cam - 0.06 * rec;
+  const stageT = `translate(${tx}px, ${ty}px) perspective(2400px) rotateX(${3 * cam}deg) rotateY(${-4 * cam}deg) scale(${sc})`;
 
-  // ---- cutaway window
-  const win = r(f, T.winOpen[0], T.winOpen[1], 0, 1, out) * (1 - r(f, T.winClose[0], T.winClose[1], 0, 1, io));
-  const parts = r(f, T.parts[0], T.parts[1]) * (1 - r(f, T.winClose[0] - 6, T.winClose[0] + 14));
-  const crown3d = r(f, T.crownSwapIn[0], T.crownSwapIn[1]) * (1 - r(f, T.crownSwapOut[0], T.crownSwapOut[1]));
+  const cutLine = r(f, T.cutLine[0], T.cutLine[1], 0, 1, Easing.bezier(0.4, 0, 0.2, 1)) * (1 - r(f, T.cutLineOut[0], T.cutLineOut[1])) +
+    r(f, T.cutLineBack[0], T.cutLineBack[1]) * (1 - r(f, T.cutLineGone[0], T.cutLineGone[1]));
+  const lift = r(f, T.lift[0], T.lift[1], 0, 1, Easing.bezier(0.55, 0, 0.25, 1)) * (1 - r(f, T.drop[0], T.drop[1], 0, 1, Easing.bezier(0.6, 0, 0.3, 1)));
+  const sectionOn = lift > 0.001;
+  const assembly = r(f, T.assembly[0], T.assembly[1]) * (1 - r(f, T.disassemble[0], T.disassemble[1]));
+  const crownSolid = r(f, T.crownSolid[0], T.crownSolid[1]) * (1 - r(f, T.reseat[1] - 6, T.reseat[1] + 6));
+  const dim = r(f, T.dim[0], T.dim[1]) * (1 - r(f, T.undim[0], T.undim[1]));
   const explode = r(f, T.explode[0], T.explode[1], 0, 1, Easing.bezier(0.45, 0, 0.2, 1)) * (1 - r(f, T.reseat[0], T.reseat[1], 0, 1, Easing.bezier(0.5, 0, 0.3, 1)));
   const labelFade = 1 - r(f, T.labelsOut[0], T.labelsOut[1]);
 
-  const ang = (p.axisDeg * Math.PI) / 180;
-  const wc = { x: p.site.x + Math.cos(ang) * p.window.along, y: p.site.y + Math.sin(ang) * p.window.along };
-  const ox = wc.x; // zoom about the cutaway
-  const oy = wc.y;
-  const rx = p.window.rx * win;
-  const ry = p.window.ry * win;
-  const winMask = `radial-gradient(ellipse ${rx}px ${ry}px at ${wc.x}px ${wc.y}px, #000 0%, #000 72%, transparent 100%)`;
-  // inside the window the real crown thins out once the 3D crown has taken over
-  const crownGone = crown3d * 0.85;
-  const crownMask = `radial-gradient(ellipse ${p.crown.rx}px ${p.crown.ry}px at ${p.site.x}px ${p.site.y}px, transparent 0%, transparent 70%, #000 100%)`;
+  // fixture shows with the section; abutment, screw and crown join for the full assembly
+  const fixtureShow = sectionOn ? r(f, T.lift[0] + 20, T.lift[0] + 50) * (1 - r(f, T.drop[0], T.drop[0] + 18)) : 0;
+  const show: Record<Part, number> = {
+    Crown: assembly * (0.55 + 0.45 * crownSolid),
+    "Abutment screw": assembly,
+    Abutment: assembly,
+    "Implant fixture": fixtureShow,
+  };
+  // the real crown steps back only while the 3D crown stands in its place
+  const crownOut = assembly;
 
-  const show: Record<Part, number> = { Crown: crown3d, "Abutment screw": parts, Abutment: parts, "Implant fixture": parts };
+  // slice: the photo's own buccal gum, lifted toward the viewer / cheek side
+  const away = s.n.x >= 0 ? s.n : { x: -s.n.x, y: -s.n.y };
+  const k = lift;
+  const sliceT = `translate(${away.x * 230 * k + s.d.x * 30 * k}px, ${away.y * 230 * k + 40 * k}px) scale(${1 + 0.18 * k}) rotate(${6 * k}deg)`;
+  const clip = `path('${s.path}')`;
 
-  // label placement: crown + abutment screw on the tongue side (left), abutment + fixture on the cheek side (right)
+  const len = 2600;
   const at = (part: Part) => toScreen(part, ANCHOR_Y[part], 1);
-  const labels: { part: Part; text: string; side: "left" | "right"; dx: number; dy: number }[] = [
-    { part: "Crown", text: "Crown", side: "left", dx: -50, dy: -190 },
-    { part: "Abutment screw", text: "Abutment screw", side: "left", dx: 40, dy: -300 },
-    { part: "Abutment", text: "Abutment", side: "left", dx: 60, dy: 170 },
-    { part: "Implant fixture", text: "Implant fixture", side: "left", dx: 70, dy: 200 },
+  const labels: { part: Part; text: string; dx: number; dy: number; side?: "left" | "right" }[] = [
+    { part: "Crown", text: "Crown", dx: -40, dy: -200 },
+    { part: "Abutment screw", text: "Abutment screw", dx: 40, dy: -230 },
+    { part: "Abutment", text: "Abutment", dx: 120, dy: -120 },
+    { part: "Implant fixture", text: "Implant fixture", dx: -20, dy: 170, side: "right" },
   ];
 
-  const stage = (
-    <AbsoluteFill style={{ transformOrigin: `${ox}px ${oy}px`, transform: `perspective(2200px) rotateX(${rotX}deg) rotateY(${rotY}deg) scale(${scale})` }}>
-      <Img src={staticFile(p.photo)} style={{ width: W, height: H, objectFit: "contain" }} />
-      {win > 0.001 && (
-        <AbsoluteFill style={{ WebkitMaskImage: winMask, maskImage: winMask }}>
-          {/* X-ray window: the same photo, darkened and cooled. The real crown fades once the 3D crown takes over. */}
-                    <Img src={staticFile(p.photo)} style={{ position: "absolute", width: W, height: H, filter: TISSUE }} />
-          <AbsoluteFill style={{ WebkitMaskImage: crownMask, maskImage: crownMask }}>
-            <Img src={staticFile(p.photo)} style={{ width: W, height: H, filter: XRAY }} />
-          </AbsoluteFill>
-          <Img src={staticFile(p.photo)} style={{ position: "absolute", width: W, height: H, filter: XRAY, opacity: 1 - crownGone }} />
-          <AbsoluteFill style={{ background: `radial-gradient(ellipse ${rx}px ${ry}px at ${wc.x}px ${wc.y}px, rgba(28,34,32,.10), rgba(28,34,32,.30))` }} />
-        </AbsoluteFill>
-      )}
-      {win > 0.001 && (
-        <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
-          <ellipse cx={wc.x} cy={wc.y} rx={rx * 0.93} ry={ry * 0.93} fill="none" stroke={colors.bronzeLight} strokeOpacity={0} strokeWidth={1.6} />
-        </svg>
-      )}
-      {model && (parts > 0 || crown3d > 0) && (
-        <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0 }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
-          <CameraRig dist={dist} />
-          <Env />
-          <ambientLight intensity={0.25} />
-          <directionalLight position={[-60, 120, 160]} intensity={2.2} />
-          <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
-          <Assembly p={p} model={model} explode={explode} show={show} />
-        </ThreeCanvas>
-      )}
-      {labels.map((l, i) => {
-        const to = at(l.part);
-        return <Label key={l.part} text={l.text} side={l.side} to={to} at={{ x: to.x + l.dx, y: to.y + l.dy }} start={T.labels[i]} fade={labelFade} />;
-      })}
-    </AbsoluteFill>
-  );
+  const bgFilter = dim > 0 ? `blur(${7 * dim}px) brightness(${1 - 0.42 * dim}) saturate(${1 - 0.3 * dim})` : undefined;
+  const crownMask = `radial-gradient(ellipse ${p.crown.rx}px ${p.crown.ry}px at ${p.crown.x}px ${p.crown.y}px, #000 0%, #000 65%, transparent 100%)`;
 
-  const chip = win * labelFade;
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      {stage}
+      <AbsoluteFill style={{ transformOrigin: `${ox}px ${oy}px`, transform: stageT }}>
+        <AbsoluteFill style={{ filter: bgFilter }}>
+          <Img src={staticFile(p.photo)} style={{ width: W, height: H, objectFit: "contain" }} />
+          {crownOut > 0.001 && (
+            <AbsoluteFill style={{ WebkitMaskImage: crownMask, maskImage: crownMask, opacity: crownOut }}>
+              <Img src={staticFile(p.photo)} style={{ width: W, height: H, filter: TISSUE }} />
+            </AbsoluteFill>
+          )}
+          {sectionOn && <Section s={s} fixtureW={fixtureW} />}
+        </AbsoluteFill>
+        {model && (fixtureShow > 0 || assembly > 0) && (
+          <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0, clipPath: assembly > 0.001 ? undefined : clip }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
+            <CameraRig dist={dist} />
+            <Env />
+            <ambientLight intensity={0.25} />
+            <directionalLight position={[-60, 120, 160]} intensity={2.2} />
+            <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
+            <Assembly p={p} model={model} explode={explode} show={show} />
+          </ThreeCanvas>
+        )}
+        {sectionOn && (
+          <AbsoluteFill style={{ transformOrigin: `${s.at(s.L / 2, 0).x}px ${s.at(s.L / 2, 0).y}px`, transform: sliceT, opacity: 1 - r(k, 0.55, 1, 0, 1, Easing.linear), filter: `drop-shadow(0 ${24 * k}px ${30 * k}px rgba(0,0,0,${0.55 * k}))` }}>
+            <AbsoluteFill style={{ clipPath: clip }}>
+              <Img src={staticFile(p.photo)} style={{ width: W, height: H }} />
+            </AbsoluteFill>
+          </AbsoluteFill>
+        )}
+        {cutLine > 0.001 && (
+          <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+            <path d={s.path} fill="none" stroke={colors.bronzeLight} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"
+              strokeDasharray={len} strokeDashoffset={len * (1 - Math.min(1, cutLine))} opacity={Math.min(1, cutLine * 3)}
+              style={{ filter: "drop-shadow(0 0 4px rgba(201,171,134,.8))" }} />
+          </svg>
+        )}
+        {labels.map((l, i) => {
+          const to = at(l.part);
+          return <Label key={l.part} text={l.text} side={l.side ?? "left"} to={to} at={{ x: to.x + l.dx, y: to.y + l.dy }} start={T.labels[i]} fade={labelFade} />;
+        })}
+      </AbsoluteFill>
       <Img src={staticFile("brand/logo-white.png")} style={{ position: "absolute", top: 70, left: 60, width: 190, opacity: 0.92 }} />
       <div style={{
-        position: "absolute", left: 60, bottom: 400, opacity: chip, fontFamily: "JetBrains Mono", fontSize: 22, letterSpacing: 2,
+        position: "absolute", left: 60, bottom: 400, opacity: Math.max(lift, assembly) * labelFade, fontFamily: "JetBrains Mono", fontSize: 22, letterSpacing: 2,
         color: "#F7F8F6", textTransform: "uppercase", textShadow: "0 1px 3px rgba(0,0,0,.7)",
       }}>Illustration · not to scale</div>
     </AbsoluteFill>

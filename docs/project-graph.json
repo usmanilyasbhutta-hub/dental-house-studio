@@ -387,8 +387,8 @@
 },
 {
 "file": "docs/taste.md",
-"kb": 10.4,
-"tokens": 2644,
+"kb": 10.9,
+"tokens": 2790,
 "purpose": "Dental House: taste ledger",
 "exports": []
 },
@@ -1182,6 +1182,18 @@
 ]
 },
 {
+"file": "src/templates/ImplantReveal.tsx",
+"kb": 21.0,
+"tokens": 5378,
+"purpose": "Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).",
+"exports": [
+"IMPLANT_REVEAL_FRAMES",
+"ImplantRevealProps",
+"implantRevealDefaults",
+"ImplantReveal"
+]
+},
+{
 "file": "src/templates/MapRoute.tsx",
 "kb": 17.8,
 "tokens": 4552,
@@ -1569,6 +1581,10 @@
 [
 "src/Root.tsx",
 "src/fx/LooksGallery.tsx"
+],
+[
+"src/Root.tsx",
+"src/templates/ImplantReveal.tsx"
 ],
 [
 "src/Root.tsx",
@@ -2089,6 +2105,10 @@
 [
 "src/templates/Education.tsx",
 "src/theme.ts"
+],
+[
+"src/templates/ImplantReveal.tsx",
+"src/brand.ts"
 ],
 [
 "src/templates/MapRoute.tsx",
