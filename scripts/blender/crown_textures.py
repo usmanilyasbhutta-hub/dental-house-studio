@@ -19,7 +19,8 @@ cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
 # smooth outward fill (normalised convolution): every pixel outside the outline takes a soft average of the
 # nearby crown pixels, so walls the photo never saw get the crown's own colour without blocks or seams
 rgb = np.asarray(im).astype(np.float32)
-m = (np.asarray(mask) > 0).astype(np.float32)
+# sample only well inside the outline (a hand trace can graze gum or a dark contact seam at the very edge)
+m = cv2.erode((np.asarray(mask) > 0).astype(np.uint8), np.ones((15, 15), np.uint8)).astype(np.float32)
 fill = np.zeros_like(rgb)
 wsum = np.zeros_like(m)
 for rad in (12, 30, 70, 160):
@@ -35,5 +36,10 @@ a = np.asarray(canvas).astype(np.float32)
 lum = a @ np.array([0.299, 0.587, 0.114], np.float32)
 k = np.where(lum > 185, 185 / np.maximum(lum, 1), np.where(lum < 125, 125 / np.maximum(lum, 1), 1.0))[..., None]
 a = np.clip(a * k * 1.04 + np.array([4, 3, 0], np.float32), 0, 255)
+# keep every pixel on the crown's own shade: chroma pulled to the crown's median tint (no red gum streaks)
+med = np.median(rgb[m > 0], axis=0)
+tint = med / max(med @ np.array([0.299, 0.587, 0.114]), 1)
+lum2 = a @ np.array([0.299, 0.587, 0.114], np.float32)
+a = np.clip(0.35 * a + 0.65 * lum2[..., None] * tint, 0, 255)
 Image.fromarray(a.astype(np.uint8)).save(out)
 print("albedo →", out)

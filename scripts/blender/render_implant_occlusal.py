@@ -220,6 +220,10 @@ for pose in cfg["poses"]:
         continue
     out_path = os.path.join(d, f"f{f:04d}.png")
     key = hashlib.md5(json.dumps([round(pose["dist"], 4)] + [[round(x, 4) for x in pose["parts"][n]] for n in sorted(parts)]).encode()).hexdigest()
+    if os.environ.get("RESUME") and os.path.exists(out_path) and key not in done:
+        done[key] = out_path  # rendered by an earlier run (renders are resumable: RESUME=1)
+        print("kept", f, flush=True)
+        continue
     if key in done:
         shutil.copyfile(done[key], out_path)
         print("reused", f, flush=True)

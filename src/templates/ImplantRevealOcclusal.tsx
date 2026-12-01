@@ -2,9 +2,11 @@
  * Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real
  * occlusal photo.
  * 1 real photo → 2 background softly blurs; the patient's crown (anatomic: real occlusal surface + proper axial
- * walls) takes over invisibly → 3 the crown rises out of the mouth carrying the whole implant assembly →
- * 4 the assembly turns so the viewer sees it from the side → 5 explodes along the long axis → 6 handwritten labels →
- * 7 exact reverse: reassembles, turns back, descends into the photo, background sharpens → last frame == first.
+ * walls) takes over invisibly → 3 the crown rises out of the mouth carrying the whole implant assembly, tipping to
+ * the side and making one full 360° turn so every surface is seen → 4 explodes along the long axis →
+ * 5 handwritten labels → 6 reassembles in clinical order (abutment seats on the fixture, abutment screw is driven
+ * in, crown goes on) → 7 turns back, descends into the photo, background sharpens → last frame == first.
+ * (Owner, 2026-12-01: "give it a 360 motion … implode in clinical sequence".)
  *
  * Shares the engine (GLB, crown build, labels) with ImplantReveal. The photo is never regenerated or retouched.
  */
@@ -13,10 +15,10 @@ import { AbsoluteFill, Easing, Img, staticFile, useCurrentFrame } from "remotion
 import { ThreeCanvas } from "@remotion/three";
 import {
   ANCHOR_Y, Assembly, CameraRig, Env, FOV, H, Label, W, r, rig, useModel,
-  type ImplantRevealProps, type Part,
+  type Explode, type ImplantRevealProps, type Part,
 } from "./ImplantReveal";
 
-export const IMPLANT_OCCLUSAL_FRAMES = 450; // 15 s @ 30 fps
+export const IMPLANT_OCCLUSAL_FRAMES = 600; // 20 s @ 30 fps
 
 export type ImplantOcclusalProps = ImplantRevealProps & {
   liftTo: { x: number; y: number }; // where the lifted assembly hangs (px)
@@ -37,12 +39,19 @@ export const implantOcclusalDefaults: ImplantOcclusalProps = {
   axisDeg: 90, // once turned, the crown is up and the fixture points down
   tiltDeg: 90, // at rest: looking straight down the long axis
   spinDeg: 0,
+  // re-traced 2026-12-01 on a 2× gridded crop: includes the mesio-buccal and buccal lobes the first trace cut off
   crownOutline: [
-    [528, 1040], [540, 1010], [580, 1000], [620, 995], [660, 985], [700, 955], [730, 945], [760, 955], [780, 980],
-    [800, 1010], [815, 1045], [825, 1080], [830, 1120], [835, 1160], [830, 1190], [820, 1230], [810, 1260], [790, 1290],
-    [760, 1305], [720, 1310], [690, 1305], [660, 1300], [630, 1295], [600, 1285], [580, 1270], [565, 1245], [550, 1220],
-    [540, 1190], [530, 1160], [525, 1120], [525, 1080],
+    [524, 1040], [535, 1020], [560, 1005], [600, 1000], [640, 985], [670, 960], [690, 950], [705, 940], [730, 930],
+    [760, 927], [790, 935], [815, 955], [830, 980], [837, 1005], [838, 1030], [850, 1040], [860, 1060], [867, 1090],
+    [870, 1130], [867, 1160], [860, 1180], [855, 1205], [840, 1240], [820, 1265], [790, 1280], [750, 1295], [700, 1305],
+    [650, 1310], [610, 1300], [580, 1275], [555, 1240], [535, 1200], [525, 1160], [519, 1105], [520, 1070],
   ],
+  // lower molar, mesial up, buccal right: three buccal cusps (MB, DB, D) and two taller lingual cusps (ML, DL)
+  crownCusps: [
+    { x: 750, y: 1000, h: 2.0 }, { x: 800, y: 1110, h: 1.8 }, { x: 772, y: 1222, h: 1.4 },
+    { x: 585, y: 1078, h: 2.3 }, { x: 595, y: 1200, h: 2.1 },
+  ],
+  crownFacing: { buccal: [1, 0], mesial: [0, -1] },
   crownBuild: "anatomic",
   section: { halfWidth: 130, gumAbove: 70, belowApex: 140 }, // unused in this view
   liftTo: { x: 540, y: 820 },
@@ -58,21 +67,32 @@ export const implantOcclusalDefaults: ImplantOcclusalProps = {
 };
 
 const T = {
-  blur: [32, 80], unblur: [400, 440],
-  takeover: [18, 28], crownOff: [440, 446],
-  lift: [60, 125], land: [395, 432],
-  turn: [112, 170], turnBack: [362, 402],
-  explode: [170, 212], reseat: [334, 366],
-  labels: [212, 232, 252, 272], labelsOut: [320, 332],
+  blur: [32, 80], unblur: [545, 590],
+  takeover: [18, 28], crownOff: [590, 596],
+  lift: [60, 130], land: [520, 565],
+  turn: [95, 160], turnBack: [480, 530],
+  spin: [95, 215], // one full turn about the long axis while it rises
+  explode: [222, 262],
+  labels: [268, 288, 308, 328], labelsOut: [392, 404],
+  // clinical order: abutment onto the fixture, abutment screw driven home (it turns as it threads in), then the crown
+  seatAbutment: [408, 432], seatScrew: [430, 470], screwTurns: [440, 470], seatCrown: [470, 496], centre: [408, 496],
 };
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const SEAT = Easing.bezier(0.5, 0, 0.3, 1);
 
 /** Everything that moves, for frame f. Pure, so the Blender (Cycles) export uses exactly the same motion. */
 export function occlusalState(p: ImplantOcclusalProps, f: number) {
   const lift = r(f, T.lift[0], T.lift[1], 0, 1, Easing.bezier(0.5, 0, 0.2, 1)) * (1 - r(f, T.land[0], T.land[1], 0, 1, Easing.bezier(0.6, 0, 0.3, 1)));
   const turn = r(f, T.turn[0], T.turn[1]) * (1 - r(f, T.turnBack[0], T.turnBack[1]));
-  const explode = r(f, T.explode[0], T.explode[1], 0, 1, Easing.bezier(0.45, 0, 0.2, 1)) * (1 - r(f, T.reseat[0], T.reseat[1], 0, 1, Easing.bezier(0.5, 0, 0.3, 1)));
+  const spin = r(f, T.spin[0], T.spin[1], 0, 1, Easing.bezier(0.45, 0, 0.35, 1));
+  const out = r(f, T.explode[0], T.explode[1], 0, 1, Easing.bezier(0.45, 0, 0.2, 1));
+  const seat = (w: number[]) => out * (1 - r(f, w[0], w[1], 0, 1, SEAT));
+  const explode: Explode = {
+    parts: { "Implant fixture": out, Abutment: seat(T.seatAbutment), "Abutment screw": seat(T.seatScrew), Crown: seat(T.seatCrown) },
+    centre: out * (1 - r(f, T.centre[0], T.centre[1])),
+    screwTurn: -2 * Math.PI * 3 * r(f, T.screwTurns[0], T.screwTurns[1], 0, 1, Easing.bezier(0.3, 0, 0.6, 1)), // 3 whole turns
+  };
   const blur = r(f, T.blur[0], T.blur[1]) * (1 - r(f, T.unblur[0], T.unblur[1]));
   const crownOn = r(f, T.takeover[0], T.takeover[1]) * (1 - r(f, T.crownOff[0], T.crownOff[1]));
   const labelFade = 1 - r(f, T.labelsOut[0], T.labelsOut[1]);
@@ -84,7 +104,7 @@ export function occlusalState(p: ImplantOcclusalProps, f: number) {
     site: { x: mix(p.site.x, p.liftTo.x, lift), y: mix(p.site.y, p.liftTo.y, lift) },
     pxPerMm: mix(p.pxPerMm, p.liftPxPerMm, lift),
     tiltDeg: mix(p.tiltDeg, p.viewTiltDeg, turn),
-    spinDeg: p.spinDeg + p.viewSpinDeg * turn,
+    spinDeg: p.spinDeg + p.viewSpinDeg * turn + 360 * spin, // a whole turn ends where it began
   };
   return { lift, turn, explode, blur, crownOn, labelFade, lit, pNow };
 }

@@ -36,6 +36,10 @@ export type ImplantRevealProps = {
   /** "projected": the GLB crown fitted + painted from the photo. "anatomic": a crown built from the patient's traced
    *  occlusal outline (needs a straight-down occlusal photo): real occlusal surface on top, proper axial walls. */
   crownBuild?: "projected" | "anatomic";
+  /** Anatomic build: the patient's cusp tips read off the photo (px) and their height (mm above the central fossa),
+   *  plus which way buccal / mesial point on screen. Without them a generic five-cusp rim is used. */
+  crownCusps?: { x: number; y: number; h: number }[];
+  crownFacing?: { buccal: [number, number]; mesial: [number, number] };
 };
 
 /** Case implant-molar-2026-12: buccal photo of the finished implant crown (photo is gitignored). */
@@ -83,6 +87,13 @@ export type Part = (typeof PARTS)[number];
 const EXPLODE: Record<Part, number> = { Crown: 13.5, "Abutment screw": 11, Abutment: 2.8, "Implant fixture": 0 };
 // The explode is centred on the assembly (everything slides back by this much) so it fits the frame.
 const EXPLODE_CENTRE = 7;
+/** How far apart the parts are: one number for all (0 = assembled, 1 = exploded), or per part (for reassembling in
+ *  clinical order) with the framing shift ("centre") and the abutment screw's own turn (radians) given separately. */
+export type Explode = number | { parts: Record<Part, number>; centre: number; screwTurn?: number };
+export const explodeY = (part: Part, e: Explode) =>
+  typeof e === "number" ? (EXPLODE[part] - EXPLODE_CENTRE) * e : EXPLODE[part] * e.parts[part] - EXPLODE_CENTRE * e.centre;
+export const partTurn = (part: Part, e: Explode) => (typeof e !== "number" && part === "Abutment screw" ? e.screwTurn ?? 0 : 0);
+
 // Point on each part (model space, mm, after its own node offset) that its leader line touches.
 export const ANCHOR_Y: Record<Part, number> = { Crown: 14.5, "Abutment screw": 10.5, Abutment: 12.0, "Implant fixture": 4.5 };
 const ANCHOR_Y_CROWN_MID = 10.76; // model point (fixture platform) placed on p.site
@@ -100,14 +111,14 @@ export function rig(p: ImplantRevealProps) {
   const screenUp = THREE.MathUtils.degToRad(-(p.axisDeg + 180)); // direction of model +Y on screen (y up)
   const outer = { position: site, rotZ: screenUp - Math.PI / 2 };
   const tilt = THREE.MathUtils.degToRad(p.tiltDeg);
-  const toScreen = (part: Part, y: number, explode: number) => {
+  const toScreen = (part: Part, y: number, explode: Explode) => {
     const o = new THREE.Object3D();
     o.position.copy(outer.position);
     o.rotation.z = outer.rotZ;
     const m = new THREE.Object3D();
     m.rotation.x = tilt; // +Y tips toward +Z (camera)
     o.add(m);
-    const v = new THREE.Vector3(0, y - ANCHOR_Y_CROWN_MID + (EXPLODE[part] - EXPLODE_CENTRE) * explode, 0);
+    const v = new THREE.Vector3(0, y - ANCHOR_Y_CROWN_MID + explodeY(part, explode), 0);
     o.updateMatrixWorld(true);
     m.localToWorld(v);
     v.project(cam);
@@ -261,7 +272,7 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
   o.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
 
-  const yTop = 19.4, yCerv = 11.4; // occlusal table and cervical margin (mm, model space; abutment top ≈ 14.6)
+  const yTop = 19.4, yCerv = 10.8; // occlusal table and cervical margin (mm, model space; abutment top ≈ 14.6)
   const P0 = new THREE.Vector3(0, yTop, 0).applyMatrix4(pivot.matrixWorld);
   const N = new THREE.Vector3(0, 1, 0).transformDirection(pivot.matrixWorld);
   const unproject = (x: number, y: number) => {
@@ -271,7 +282,7 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
   };
 
   // outline resampled evenly
-  const M = 72;
+  const M = 96;
   const poly = p.crownOutline;
   const seg = poly.map((q, i) => Math.hypot(poly[(i + 1) % poly.length][0] - q[0], poly[(i + 1) % poly.length][1] - q[1]));
   const per = seg.reduce((a, b) => a + b, 0);
@@ -283,40 +294,68 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
     ring.push({ x: x1 + ((x2 - x1) * d) / seg[i], y: y1 + ((y2 - y1) * d) / seg[i] });
   }
   const c = ring.reduce((a, q) => ({ x: a.x + q.x / M, y: a.y + q.y / M }), { x: 0, y: 0 });
-  // cusps: a lower molar has five; the rim rises at each cusp and dips at the grooves between them
-  const cusp = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
-
-  // --- one continuous surface (occlusal table → marginal ridge → axial walls → cervical margin), dense enough
+  // --- one continuous surface (occlusal table → cusp slopes → axial walls → cervical margin), dense enough
   //     for smooth zirconia shading. Rows are rings around the crown; row 0 is the centre point.
-  const TABLE = 0.88; // occlusal table vs the traced outline (= height of contour seen from above)
-  const lerpTable = (xs: number[], ys: number[], x: number) => {
-    for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + ((ys[i] - ys[i - 1]) * (x - xs[i - 1])) / (xs[i] - xs[i - 1]);
-    return ys[ys.length - 1];
-  };
   const C = unproject(c.x, c.y);
   const edge = ring.map((q) => unproject(q.x, q.y));
   const meanR = edge.reduce((a, v) => a + Math.hypot(v.x - C.x, v.z - C.z), 0) / M;
-  // occlusal table: fossa low, cusp ridges high, rolling down into the marginal ridge
-  const topF = [0, 0.3, 0.55, 0.75, 0.9, 1.0], topH = [-0.8, -0.35, 0.0, -0.05, -0.35, -0.8];
-  // walls: out to the height of contour, then the cervical taper to a round margin
-  const wallT = [0, 0.1, 0.25, 0.42, 0.6, 0.75, 0.88, 0.96, 1], wallS = [TABLE, 0.965, 1.0, 0.99, 0.95, 0.86, 0.74, 0.64, 0.6];
-  const TOP_ROWS = 14, WALL_ROWS = 22;
+  const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+  // occlusal relief: the patient's own cusps (gaussian lobes, so grooves and fossae fall between them),
+  // rolling over the cusp ridges into the axial walls. Heights in mm relative to yTop.
+  const cusps = (p.crownCusps ?? []).map((q) => ({ v: unproject(q.x, q.y), h: q.h }));
+  const spacing = cusps.length > 1 ? meanR * 0.62 : meanR;
+  const sig2 = 2 * Math.pow(spacing * 0.5, 2);
+  const generic = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
+  const relief = (x: number, z: number, k: number, g: number) => {
+    if (!cusps.length) return (g >= 0.55 ? 0.6 * generic[k] * g : 0) + [-0.8, -0.35, 0, -0.05, -0.35, -0.8][Math.min(5, Math.round(g * 5))];
+    let h = -1.9; // central fossa depth
+    for (const q of cusps) h += q.h * Math.exp(-((x - q.v.x) ** 2 + (z - q.v.z) ** 2) / sig2);
+    return Math.min(h, 0.4) - 0.9 * Math.pow(smooth(0.62, 1, g), 1.3); // cusp ridges roll down to the walls
+  };
+
+  // which way each ring point faces (screen space): buccal, lingual, mesial, distal
+  const fb = p.crownFacing?.buccal ?? [1, 0], fm = p.crownFacing?.mesial ?? [0, -1];
+  const face = ring.map((q) => {
+    const dx = q.x - c.x, dy = q.y - c.y, l = Math.hypot(dx, dy) || 1;
+    const b = (dx * fb[0] + dy * fb[1]) / l, m = (dx * fm[0] + dy * fm[1]) / l;
+    return { buc: Math.max(0, b) ** 2, lin: Math.max(0, -b) ** 2, mes: Math.max(0, m) ** 2, dis: Math.max(0, -m) ** 2 };
+  });
+  // molar contours: occlusal table narrow bucco-lingually (cusp ridges inside the outline), marginal ridges close to
+  // the contacts; height of contour in the cervical third buccally, middle third lingually, occlusal third at the
+  // contacts; then the cervical constriction down to a round margin on the abutment.
+  const TOP_ROWS = 22, WALL_ROWS = 30;
+  const wallProfile = (k: number, t: number) => {
+    const f = face[k], sum = f.buc + f.lin + f.mes + f.dis || 1;
+    const table = (0.8 * f.buc + 0.83 * f.lin + 0.93 * (f.mes + f.dis)) / sum;
+    const hoc = (0.38 * f.buc + 0.3 * f.lin + 0.14 * (f.mes + f.dis)) / sum;
+    // below the height of contour: an implant crown's emergence profile, a smooth S-curve in to a narrow round margin
+    const cerv = 0.5;
+    if (t <= hoc) return table + (1 - table) * Math.sin((Math.PI / 2) * (t / hoc));
+    const u = (t - hoc) / (1 - hoc);
+    return 1 - (1 - cerv) * (u * u * (3 - 2 * u));
+  };
+  const tableOf = (k: number) => wallProfile(k, 0);
   const pos: number[] = [];
+  const edgeY: number[] = [];
   const at = (k: number, row: number) => {
     if (row <= TOP_ROWS) {
       const g = row / TOP_ROWS; // 0 centre → 1 table edge
-      const v = unproject(c.x + (ring[k].x - c.x) * g * TABLE, c.y + (ring[k].y - c.y) * g * TABLE);
-      v.y = yTop + lerpTable(topF, topH, g) + (g >= 0.55 ? 0.6 * cusp[k] * g : 0);
+      const T = tableOf(k);
+      const v = unproject(c.x + (ring[k].x - c.x) * g * T, c.y + (ring[k].y - c.y) * g * T);
+      v.y = yTop + relief(v.x, v.z, k, g);
+      if (row === TOP_ROWS) edgeY[k] = v.y;
       return v;
     }
-    const t = (row - TOP_ROWS) / WALL_ROWS, w = Math.pow(t, 1.4), sc = lerpTable(wallT, wallS, t);
-    const yEdge = yTop + topH[topH.length - 1] + 0.6 * cusp[k];
+    const t = (row - TOP_ROWS) / WALL_ROWS, sc = wallProfile(k, t);
+    const f = face[k];
+    // the cervical margin follows the abutment: round, a touch higher interproximally
+    const w = smooth(0.35, 1, t);
+    const yC = yCerv + 0.5 * (f.mes + f.dis);
+    const yE = edgeY[k];
     const dx = edge[k].x - C.x, dz = edge[k].z - C.z, l = Math.hypot(dx, dz) || 1;
-    return new THREE.Vector3(
-      C.x + (dx * (1 - w) + (dx / l) * meanR * w) * sc,
-      yEdge - t * (yEdge - yCerv),
-      C.z + (dz * (1 - w) + (dz / l) * meanR * w) * sc,
-    );
+    const shapeR = { x: dx * (1 - w) + (dx / l) * meanR * w, z: dz * (1 - w) + (dz / l) * meanR * w };
+    return new THREE.Vector3(C.x + shapeR.x * sc, yE + (yC - yE) * (0.7 * t + 0.3 * smooth(0, 1, t)), C.z + shapeR.z * sc); // no fold at the cusp ridges
   };
   { const v = at(0, 0); pos.push(v.x, v.y, v.z); }
   const ROWS = TOP_ROWS + WALL_ROWS;
@@ -410,7 +449,7 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
 }
 
 /** World matrix of each part for a pose (same chain as <Assembly>), for exporting to Blender. baseY = node offsets. */
-export function partMatrices(p: ImplantRevealProps, explode: number, baseY: Record<Part, number>) {
+export function partMatrices(p: ImplantRevealProps, explode: Explode, baseY: Record<Part, number>) {
   const { outer, tilt } = rig(p);
   const o = new THREE.Object3D();
   o.position.copy(outer.position);
@@ -427,7 +466,8 @@ export function partMatrices(p: ImplantRevealProps, explode: number, baseY: Reco
   const out = {} as Record<Part, number[]>;
   for (const part of PARTS) {
     const node = new THREE.Object3D();
-    node.position.y = baseY[part] + (EXPLODE[part] - EXPLODE_CENTRE) * explode;
+    node.position.y = baseY[part] + explodeY(part, explode);
+    node.rotation.y = partTurn(part, explode);
     pivot.add(node);
     o.updateMatrixWorld(true);
     out[part] = node.matrixWorld.toArray(); // column-major
@@ -514,13 +554,14 @@ export const Env: React.FC = () => {
   return null;
 };
 
-export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: number; show: Record<Part, number>; lit?: number }> = ({ p, model, explode, show, lit = 0 }) => {
+export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: Explode; show: Record<Part, number>; lit?: number }> = ({ p, model, explode, show, lit = 0 }) => {
   const { outer, tilt } = useMemo(() => rig(p), [p]);
   model.children.forEach((c) => {
     const part = c.name.replace(/_/g, " ") as Part; // GLTFLoader turns spaces into underscores
     if (!(part in EXPLODE)) return;
-    if (c.userData.y0 === undefined) c.userData.y0 = c.position.y;
-    c.position.y = c.userData.y0 + (EXPLODE[part] - EXPLODE_CENTRE) * explode;
+    if (c.userData.y0 === undefined) { c.userData.y0 = c.position.y; c.userData.ry0 = c.rotation.y; }
+    c.position.y = c.userData.y0 + explodeY(part, explode);
+    c.rotation.y = c.userData.ry0 + partTurn(part, explode);
     c.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
