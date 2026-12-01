@@ -93,7 +93,7 @@ Route animations: brief `type: map-route` (illustrative 3D city; keep the "Illus
 Use the project skill `dental-animation` (`.claude/skills/dental-animation/SKILL.md`): 3D procedure explainers
 (`type: procedure`), photo layouts (`type: photo-layout`: annotate / split / grid, loupe), and the ffmpeg toolkit
 (`npm run ff -- help`). Overview: `docs/animation-toolkit.md`. 3D videos keep the "Illustration · not to scale" label.
-**Crowns on real cases (owner rule, always):** any 3D crown shown with a patient's photo must match that patient's real crown: fit it to the crown's traced outline and paint it with the photo's own crown pixels (camera projection, see `src/templates/ImplantReveal.tsx`). Never a generic white/ivory crown.
+**Crowns on real cases (owner rule, always):** any 3D crown shown with a patient's photo must match that patient's real crown: fit it to the crown's traced outline and paint it with the photo's own crown pixels (camera projection, see `src/templates/ImplantReveal.tsx`). Never a generic white/ivory crown. Matching must still look beautiful: once the crown leaves the photo it becomes glazed zirconia (gloss, real reflections, smooth anatomic walls), see `buildAnatomicCrown`.
 Photoreal detailing: Blender Cycles directions (`scripts/blender/directions.py`) and **modelgen**, our own text → 3D generator for teeth, implants and instruments (`scripts/blender/modelgen.py "lower molar with occlusal decay"`, see `docs/3d-detailing.md`; `--look chrome|crystal|lowpoly|toy|hologram|particles`, `--clip … --move orbit|dolly_in|crane|…`). Beat sync: `python3 scripts/beats.py music.mp3`. Never send patient images to third-party 3D/AI services.
 
 ## Style profile
