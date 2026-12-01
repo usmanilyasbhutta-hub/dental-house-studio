@@ -121,8 +121,8 @@
 },
 {
 "file": "CLAUDE.md",
-"kb": 9.5,
-"tokens": 2430,
+"kb": 9.8,
+"tokens": 2507,
 "purpose": "Dental House Studio: instructions for Claude",
 "exports": []
 },
@@ -387,8 +387,8 @@
 },
 {
 "file": "docs/taste.md",
-"kb": 10.9,
-"tokens": 2790,
+"kb": 11.9,
+"tokens": 3046,
 "purpose": "Dental House: taste ledger",
 "exports": []
 },
@@ -716,8 +716,8 @@
 },
 {
 "file": "src/Root.tsx",
-"kb": 3.6,
-"tokens": 915,
+"kb": 3.9,
+"tokens": 1002,
 "purpose": "Video\" is what scripts/render.ts uses; the other three are previews in Studio.",
 "exports": [
 "Root"
@@ -1183,13 +1183,28 @@
 },
 {
 "file": "src/templates/ImplantReveal.tsx",
-"kb": 21.0,
-"tokens": 5378,
+"kb": 32.5,
+"tokens": 8298,
 "purpose": "Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).",
 "exports": [
 "IMPLANT_REVEAL_FRAMES",
 "ImplantRevealProps",
 "implantRevealDefaults",
+"W",
+"H",
+"FOV",
+"io",
+"out",
+"r",
+"PARTS",
+"Part",
+"ANCHOR_Y",
+"rig",
+"useModel",
+"Env",
+"Assembly",
+"CameraRig",
+"Label",
 "ImplantReveal"
 ]
 },

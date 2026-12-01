@@ -52,13 +52,13 @@ export const implantRevealDefaults: ImplantRevealProps = {
   section: { halfWidth: 130, gumAbove: 70, belowApex: 140 },
 };
 
-const W = video.width;
-const H = video.height;
-const FOV = 20;
+export const W = video.width;
+export const H = video.height;
+export const FOV = 20;
 const TISSUE = "blur(22px) saturate(.7) brightness(.78)"; // fills in behind the real crown while the 3D crown stands in
-const io = Easing.bezier(0.65, 0, 0.35, 1);
-const out = Easing.bezier(0.16, 1, 0.3, 1);
-const r = (f: number, a: number, b: number, from = 0, to = 1, e = io) =>
+export const io = Easing.bezier(0.65, 0, 0.35, 1);
+export const out = Easing.bezier(0.16, 1, 0.3, 1);
+export const r = (f: number, a: number, b: number, from = 0, to = 1, e = io) =>
   interpolate(f, [a, b], [from, to], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: e });
 
 /** Timeline (frames). Everything returns to frame-0 state by T.end so the reel loops. */
@@ -74,18 +74,18 @@ const T = {
 };
 
 // Part offsets along the long axis when exploded (mm, model +Y = toward the crown).
-const PARTS = ["Crown", "Abutment screw", "Abutment", "Implant fixture"] as const;
-type Part = (typeof PARTS)[number];
+export const PARTS = ["Crown", "Abutment screw", "Abutment", "Implant fixture"] as const;
+export type Part = (typeof PARTS)[number];
 // Clearances: abutment top 14.6, screw 7.1–12.7, crown base 11.3 (mm, assembled).
 const EXPLODE: Record<Part, number> = { Crown: 13.5, "Abutment screw": 11, Abutment: 2.8, "Implant fixture": 0 };
 // The explode is centred on the assembly (everything slides back by this much) so it fits the frame.
 const EXPLODE_CENTRE = 7;
 // Point on each part (model space, mm, after its own node offset) that its leader line touches.
-const ANCHOR_Y: Record<Part, number> = { Crown: 14.5, "Abutment screw": 10.5, Abutment: 12.0, "Implant fixture": 4.5 };
+export const ANCHOR_Y: Record<Part, number> = { Crown: 14.5, "Abutment screw": 10.5, Abutment: 12.0, "Implant fixture": 4.5 };
 const ANCHOR_Y_CROWN_MID = 10.76; // model point (fixture platform) placed on p.site
 
 /** Builds the same transform chain the 3D scene uses, so labels can be projected in 2D. */
-function rig(p: ImplantRevealProps) {
+export function rig(p: ImplantRevealProps) {
   const dist = H / p.pxPerMm / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
   const cam = new THREE.PerspectiveCamera(FOV, W / H, 1, 2000);
   cam.position.set(0, 0, dist);
@@ -165,18 +165,77 @@ function projectPatientCrown(p: ImplantRevealProps, model: THREE.Group, photo: T
   const dx = (target.x0 + target.x1) / 2 - (b.x0 + b.x1) / 2, dy = (target.y0 + target.y1) / 2 - (b.y0 + b.y1) / 2;
   const shift = new THREE.Vector3(dx / p.pxPerMm, -dy / p.pxPerMm, 0).applyMatrix4(new THREE.Matrix4().extractRotation(holder.matrixWorld).invert());
   geo.translate(shift.x, shift.y, shift.z);
-  // 3) paint: each vertex samples the photo where the camera sees it
-  const uv = project().flatMap((q) => [q.x / W, 1 - q.y / H]);
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  // 3) silhouette: reshape the model, as the camera sees it, so its outline lands on the traced crown outline
+  {
+    const tc = { x: (target.x0 + target.x1) / 2, y: (target.y0 + target.y1) / 2 };
+    const N = 90;
+    const bin = (q: Pt) => {
+      const a = Math.atan2(q.y - tc.y, q.x - tc.x);
+      return ((Math.round(((a + Math.PI) / (2 * Math.PI)) * N) % N) + N) % N;
+    };
+    // outline radius per direction (ray from the centre to the traced polygon)
+    const outR = new Array<number>(N).fill(0);
+    const poly = p.crownOutline;
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * 2 * Math.PI - Math.PI, dx = Math.cos(a), dy = Math.sin(a);
+      for (let j = 0; j < poly.length; j++) {
+        const [x1, y1] = poly[j], [x2, y2] = poly[(j + 1) % poly.length];
+        const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((x1 - tc.x) * ey - (y1 - tc.y) * ex) / den, u = ((x1 - tc.x) * dy - (y1 - tc.y) * dx) / den;
+        if (t > 0 && u >= 0 && u <= 1) outR[i] = Math.max(outR[i], t);
+      }
+    }
+    const pts = project();
+    const modR = new Array<number>(N).fill(0);
+    pts.forEach((q) => { const k = bin(q); modR[k] = Math.max(modR[k], Math.hypot(q.x - tc.x, q.y - tc.y)); });
+    // fill gaps and smooth, then a per-direction ratio
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < N; i++) if (!modR[i]) modR[i] = Math.max(modR[(i + N - 1) % N], modR[(i + 1) % N]);
+    const ratio = modR.map((m, i) => (m > 0 && outR[i] > 0 ? Math.min(1.25, Math.max(0.8, outR[i] / m)) : 1)); // gentle: never tear the model
+    const sm = ratio.map((_, i) => [-3, -2, -1, 0, 1, 2, 3].reduce((acc, d) => acc + ratio[(i + d + N) % N], 0) / 7);
+    const a = geo.attributes.position as THREE.BufferAttribute;
+    const inv = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < a.count; i++) {
+      v.fromBufferAttribute(a, i).applyMatrix4(holder.matrixWorld).project(cam);
+      const q = { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
+      const k = sm[bin(q)];
+      const nq = { x: tc.x + (q.x - tc.x) * k, y: tc.y + (q.y - tc.y) * k };
+      v.set((nq.x / W) * 2 - 1, -((nq.y / H) * 2 - 1), v.z).unproject(cam).applyMatrix4(inv);
+      a.setXYZ(i, v.x, v.y, v.z);
+    }
+    a.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  // 4) paint: each vertex samples the photo where the camera sees it. Walls the camera only grazes (never really
+  //    visible in the photo) sample the crown's own extended shading just outside the outline instead of smearing.
+  {
+    const tc = { x: (target.x0 + target.x1) / 2, y: (target.y0 + target.y1) / 2 };
+    const pos = geo.attributes.position as THREE.BufferAttribute, nor = geo.attributes.normal as THREE.BufferAttribute;
+    const nm = new THREE.Matrix3().getNormalMatrix(holder.matrixWorld);
+    const camPos = cam.position;
+    const v = new THREE.Vector3(), n = new THREE.Vector3(), w = new THREE.Vector3();
+    const uv: number[] = [];
+    for (let i = 0; i < pos.count; i++) {
+      w.fromBufferAttribute(pos, i).applyMatrix4(holder.matrixWorld);
+      n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+      const facing = n.dot(v.copy(camPos).sub(w).normalize());
+      w.project(cam);
+      const q = { x: (w.x * 0.5 + 0.5) * W, y: (-w.y * 0.5 + 0.5) * H };
+      const push = 1 + Math.max(0, 0.55 - facing) * 0.75;
+      uv.push((tc.x + (q.x - tc.x) * push) / W, 1 - (tc.y + (q.y - tc.y) * push) / H);
+    }
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  }
   crown.geometry = geo;
   // mostly self-lit by the projected photo (so it matches at rest), with a little real light response once it moves
   crown.material = new THREE.MeshStandardMaterial({
-    map: photo, emissiveMap: photo, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.72,
+    color: new THREE.Color(0.1, 0.1, 0.1), map: photo, emissiveMap: photo, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.92, toneMapped: false,
     roughness: 0.35, metalness: 0, envMapIntensity: 0.35, transparent: true,
   });
 }
 
-const useModel = (src: string, p: ImplantRevealProps) => {
+export const useModel = (src: string, p: ImplantRevealProps) => {
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const [handle] = useState(() => delayRender("load implant GLB"));
   useEffect(() => {
@@ -242,7 +301,7 @@ const useModel = (src: string, p: ImplantRevealProps) => {
   return scene;
 };
 
-const Env: React.FC = () => {
+export const Env: React.FC = () => {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   useMemo(() => {
@@ -254,7 +313,7 @@ const Env: React.FC = () => {
   return null;
 };
 
-const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: number; show: Record<Part, number> }> = ({ p, model, explode, show }) => {
+export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: number; show: Record<Part, number> }> = ({ p, model, explode, show }) => {
   const { outer, tilt } = useMemo(() => rig(p), [p]);
   model.children.forEach((c) => {
     const part = c.name.replace(/_/g, " ") as Part; // GLTFLoader turns spaces into underscores
@@ -284,7 +343,7 @@ const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: n
   );
 };
 
-const CameraRig: React.FC<{ dist: number }> = ({ dist }) => {
+export const CameraRig: React.FC<{ dist: number }> = ({ dist }) => {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   camera.fov = FOV;
   camera.position.set(0, 0, dist);
@@ -296,7 +355,7 @@ const CameraRig: React.FC<{ dist: number }> = ({ dist }) => {
 };
 
 /** Handwritten label: Caveat written left→right, then a fine leader line drawn to the part. */
-const Label: React.FC<{ text: string; at: { x: number; y: number }; to: { x: number; y: number }; start: number; fade: number; side: "left" | "right" }> = ({ text, at, to, start, fade, side }) => {
+export const Label: React.FC<{ text: string; at: { x: number; y: number }; to: { x: number; y: number }; start: number; fade: number; side: "left" | "right" }> = ({ text, at, to, start, fade, side }) => {
   const f = useCurrentFrame();
   const write = r(f, start, start + T.write, 0, 1, Easing.linear);
   const line = r(f, start + T.write * 0.55, start + T.write + 8, 0, 1, out);

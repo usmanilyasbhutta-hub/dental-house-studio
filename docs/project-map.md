@@ -1,6 +1,6 @@
 # Project map (generated: `python3 scripts/project_map.py`; do not edit by hand)
 
-147 source files, about 187,328 tokens if read in full. **Read this map first and open only the files a task needs;**
+147 source files, about 190,668 tokens if read in full. **Read this map first and open only the files a task needs;**
 for big files, search (`grep -n`) and read the relevant lines instead of the whole file.
 
 ## Where to look
@@ -19,7 +19,7 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 
 ### (root)
 - `.gitignore` ~102tok: —
-- `CLAUDE.md` ~2430tok: Dental House Studio: instructions for Claude
+- `CLAUDE.md` ~2507tok: Dental House Studio: instructions for Claude
 - `README.md` ~900tok: Dental House Studio
 - `package.json` ~509tok: —
 - `remotion.config.ts` ~45tok: —
@@ -94,7 +94,7 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 - `docs/style-profile.md` ~2013tok: Dental House: editing style profile (v1)
 - `docs/style-recipes.md` ~1171tok: Style recipes (our own)
 - `docs/talking-head.md` ~401tok: Talking-head videos
-- `docs/taste.md` ~2790tok: Dental House: taste ledger
+- `docs/taste.md` ~3046tok: Dental House: taste ledger
 
 ### scripts
 - `scripts/analyze_reference.py` ~1586tok: Measure reference videos to learn an editing style. · exports: run, probe, cuts, frames, colour_stats, audio_stats, sheet, main
@@ -128,7 +128,7 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 - `scripts/blender/modelgen.py` ~11409tok ⚠: modelgen: our own text → 3D generator for dental objects (headless Blender, pure code, no AI service, no uploads). · exports: parse, reset, mat, M, new_obj, lathe, tube, place… · used by 1
 
 ### src
-- `src/Root.tsx` ~915tok: Video" is what scripts/render.ts uses; the other three are previews in Studio. · exports: Root · used by 1
+- `src/Root.tsx` ~1002tok: Video" is what scripts/render.ts uses; the other three are previews in Studio. · exports: Root · used by 1
 - `src/Video.tsx` ~548tok: One entry composition; the brief's `type` picks the template. · exports: VideoProps, Video · used by 1
 - `src/brand.ts` ~340tok: Facts printed on end cards. Source: business card. Never invent others. · exports: colors, fonts, clinic, video · used by 33
 - `src/demo-briefs.ts` ~743tok: .yaml; tests keep them in sync). · exports: demoOffer, demoEducation, demoCase · used by 2
@@ -170,7 +170,7 @@ for big files, search (`grep -n`) and read the relevant lines instead of the who
 - `src/templates/ClinicalCase.tsx` ~1644tok: Before/after case. Photos are shown UNWARPED and uncropped (object-fit: contain, · exports: ClinicalCase · used by 1
 - `src/templates/Diagram.tsx` ~5664tok ⚠: Content area below the title (inside the safe zone). · exports: Diagram · used by 1
 - `src/templates/Education.tsx` ~920tok: — · exports: Education · used by 1
-- `src/templates/ImplantReveal.tsx` ~5378tok ⚠: Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01). · exports: IMPLANT_REVEAL_FRAMES, ImplantRevealProps, implantRevealDefaults, ImplantReveal · used by 1
+- `src/templates/ImplantReveal.tsx` ~8298tok ⚠: Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01). · exports: IMPLANT_REVEAL_FRAMES, ImplantRevealProps, implantRevealDefaults, W, H, FOV, io, out… · used by 1
 - `src/templates/MapRoute.tsx` ~4552tok ⚠: Timeline in frames, derived from the brief (single source of truth for camera, route and overlays). · exports: MapRoute · used by 1
 - `src/templates/Offer.tsx` ~1220tok: — · exports: Offer · used by 1
 - `src/templates/PhotoLayout.tsx` ~3126tok: Content box (inside the safe area): photos never leave it. · exports: PhotoSize, PhotoLayout, photoSizes · used by 3
