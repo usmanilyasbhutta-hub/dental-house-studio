@@ -75,6 +75,8 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
   const blur = r(f, T.blur[0], T.blur[1]) * (1 - r(f, T.unblur[0], T.unblur[1]));
   const crownOn = r(f, T.takeover[0], T.takeover[1]) * (1 - r(f, T.crownOff[0], T.crownOff[1]));
   const labelFade = 1 - r(f, T.labelsOut[0], T.labelsOut[1]);
+  // zirconia lighting comes on as the crown leaves the photo, and goes back to the exact photo before it lands
+  const lit = r(f, T.lift[0] + 5, T.lift[0] + 45) * (1 - r(f, T.land[0], T.land[0] + 28));
 
   const pNow = useMemo(() => ({
     ...p,
@@ -108,7 +110,7 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
           <ambientLight intensity={0.25} />
           <directionalLight position={[-60, 120, 160]} intensity={2.2} />
           <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
-          <Assembly p={pNow} model={model} explode={explode} show={show} />
+          <Assembly p={pNow} model={model} explode={explode} show={show} lit={lit} />
         </ThreeCanvas>
       )}
       {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {

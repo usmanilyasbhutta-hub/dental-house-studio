@@ -269,10 +269,6 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
     const t = P0.clone().sub(cam.position).dot(N) / d.dot(N);
     return cam.position.clone().add(d.multiplyScalar(t)).applyMatrix4(toRoot);
   };
-  const toScreenPx = (v: THREE.Vector3) => {
-    const w = v.clone().applyMatrix4(pivot.matrixWorld).project(cam);
-    return { x: (w.x * 0.5 + 0.5) * W, y: (-w.y * 0.5 + 0.5) * H };
-  };
 
   // outline resampled evenly
   const M = 72;
@@ -290,73 +286,66 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
   // cusps: a lower molar has five; the rim rises at each cusp and dips at the grooves between them
   const cusp = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
 
-  // --- occlusal table: rings from the centre outward (fossa low, cusp ridge high, rounded edge down)
+  // --- one continuous surface (occlusal table → marginal ridge → axial walls → cervical margin), dense enough
+  //     for smooth zirconia shading. Rows are rings around the crown; row 0 is the centre point.
   const TABLE = 0.88; // occlusal table vs the traced outline (= height of contour seen from above)
-  const F = [0, 0.3, 0.55, 0.75, 0.9, 1.0].map((x) => x * TABLE);
-  const Hh = [-0.8, -0.35, 0.0, -0.05, -0.35, -0.8];
-  const topPos: number[] = [], topUv: number[] = [], topIdx: number[] = [];
-  const push = (v: THREE.Vector3) => {
-    topPos.push(v.x, v.y, v.z);
-    const q = toScreenPx(v);
-    topUv.push(q.x / W, 1 - q.y / H);
+  const lerpTable = (xs: number[], ys: number[], x: number) => {
+    for (let i = 1; i < xs.length; i++) if (x <= xs[i]) return ys[i - 1] + ((ys[i] - ys[i - 1]) * (x - xs[i - 1])) / (xs[i] - xs[i - 1]);
+    return ys[ys.length - 1];
   };
-  { const v = unproject(c.x, c.y); v.y = yTop + Hh[0]; push(v); }
-  for (let r = 1; r < F.length; r++) for (let k = 0; k < M; k++) {
-    const v = unproject(c.x + (ring[k].x - c.x) * F[r], c.y + (ring[k].y - c.y) * F[r]);
-    v.y = yTop + Hh[r] + (F[r] >= 0.55 * TABLE ? 0.6 * cusp[k] * (F[r] / TABLE) : 0);
-    push(v);
-  }
-  for (let k = 0; k < M; k++) topIdx.push(0, 1 + k, 1 + ((k + 1) % M));
-  for (let r = 1; r < F.length - 1; r++) for (let k = 0; k < M; k++) {
-    const a = 1 + (r - 1) * M + k, b = 1 + (r - 1) * M + ((k + 1) % M), a2 = a + M, b2 = b + M;
-    topIdx.push(a, a2, b, b, a2, b2);
-  }
-  const topGeo = new THREE.BufferGeometry();
-  topGeo.setAttribute("position", new THREE.Float32BufferAttribute(topPos, 3));
-  topGeo.setAttribute("uv", new THREE.Float32BufferAttribute(topUv, 2));
-  topGeo.setIndex(topIdx);
-  topGeo.computeVertexNormals();
-
-  // --- axial walls: from the occlusal edge down to a round cervical margin
   const C = unproject(c.x, c.y);
   const edge = ring.map((q) => unproject(q.x, q.y));
-  const rad = edge.map((v) => Math.hypot(v.x - C.x, v.z - C.z));
-  const meanR = rad.reduce((a, b) => a + b, 0) / M;
-  const Tt = [0, 0.1, 0.25, 0.42, 0.6, 0.75, 0.88, 0.96, 1];
-  const S = [TABLE, 0.965, 1.0, 0.99, 0.95, 0.86, 0.74, 0.64, 0.6]; // out to the height of contour, then the cervical taper
-  const wallPos: number[] = [], wallIdx: number[] = [];
-  for (let r = 0; r < Tt.length; r++) {
-    const t = Tt[r], w = Math.pow(t, 1.4);
-    for (let k = 0; k < M; k++) {
-      const yEdge = yTop + Hh[Hh.length - 1] + 0.6 * cusp[k];
-      const y = yEdge - t * (yEdge - yCerv);
-      const dx = edge[k].x - C.x, dz = edge[k].z - C.z, l = Math.hypot(dx, dz) || 1;
-      const fx = dx * (1 - w) + (dx / l) * meanR * w, fz = dz * (1 - w) + (dz / l) * meanR * w;
-      wallPos.push(C.x + fx * S[r], y, C.z + fz * S[r]);
+  const meanR = edge.reduce((a, v) => a + Math.hypot(v.x - C.x, v.z - C.z), 0) / M;
+  // occlusal table: fossa low, cusp ridges high, rolling down into the marginal ridge
+  const topF = [0, 0.3, 0.55, 0.75, 0.9, 1.0], topH = [-0.8, -0.35, 0.0, -0.05, -0.35, -0.8];
+  // walls: out to the height of contour, then the cervical taper to a round margin
+  const wallT = [0, 0.1, 0.25, 0.42, 0.6, 0.75, 0.88, 0.96, 1], wallS = [TABLE, 0.965, 1.0, 0.99, 0.95, 0.86, 0.74, 0.64, 0.6];
+  const TOP_ROWS = 14, WALL_ROWS = 22;
+  const pos: number[] = [];
+  const at = (k: number, row: number) => {
+    if (row <= TOP_ROWS) {
+      const g = row / TOP_ROWS; // 0 centre → 1 table edge
+      const v = unproject(c.x + (ring[k].x - c.x) * g * TABLE, c.y + (ring[k].y - c.y) * g * TABLE);
+      v.y = yTop + lerpTable(topF, topH, g) + (g >= 0.55 ? 0.6 * cusp[k] * g : 0);
+      return v;
     }
+    const t = (row - TOP_ROWS) / WALL_ROWS, w = Math.pow(t, 1.4), sc = lerpTable(wallT, wallS, t);
+    const yEdge = yTop + topH[topH.length - 1] + 0.6 * cusp[k];
+    const dx = edge[k].x - C.x, dz = edge[k].z - C.z, l = Math.hypot(dx, dz) || 1;
+    return new THREE.Vector3(
+      C.x + (dx * (1 - w) + (dx / l) * meanR * w) * sc,
+      yEdge - t * (yEdge - yCerv),
+      C.z + (dz * (1 - w) + (dz / l) * meanR * w) * sc,
+    );
+  };
+  { const v = at(0, 0); pos.push(v.x, v.y, v.z); }
+  const ROWS = TOP_ROWS + WALL_ROWS;
+  for (let row = 1; row <= ROWS; row++) for (let k = 0; k < M; k++) { const v = at(k, row); pos.push(v.x, v.y, v.z); }
+  const idx: number[] = [];
+  // winding: outward-facing normals (checked against the camera at rest)
+  for (let k = 0; k < M; k++) idx.push(0, 1 + ((k + 1) % M), 1 + k);
+  for (let row = 1; row < ROWS; row++) for (let k = 0; k < M; k++) {
+    const a = 1 + (row - 1) * M + k, b = 1 + (row - 1) * M + ((k + 1) % M), a2 = a + M, b2 = b + M;
+    idx.push(a, b, a2, b, b2, a2);
   }
-  for (let r = 0; r < Tt.length - 1; r++) for (let k = 0; k < M; k++) {
-    const a = r * M + k, b = r * M + ((k + 1) % M), a2 = a + M, b2 = b + M;
-    wallIdx.push(a, b, a2, b, b2, a2);
-  }
-  const base = wallPos.length / 3; // cervical cap (sits on the abutment, mostly hidden)
-  wallPos.push(C.x, yCerv, C.z);
-  for (let k = 0; k < M; k++) wallIdx.push(base, (Tt.length - 1) * M + ((k + 1) % M), (Tt.length - 1) * M + k);
-  const wallGeo = new THREE.BufferGeometry();
-  wallGeo.setAttribute("position", new THREE.Float32BufferAttribute(wallPos, 3));
-  wallGeo.setIndex(wallIdx);
-  wallGeo.computeVertexNormals();
+  const capC = pos.length / 3; // cervical cap, sits on the abutment
+  pos.push(C.x, yCerv, C.z);
+  for (let k = 0; k < M; k++) idx.push(capC, 1 + (ROWS - 1) * M + ((k + 1) % M), 1 + (ROWS - 1) * M + k);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
   {
-    // UVs: where the camera saw the wall (from above), the photo's own pixels; undercuts it never saw sample the
-    // crown's extended shading just outside the outline. Colour: 1.0 where seen (exact at rest), baked light below.
-    const pos = wallGeo.attributes.position as THREE.BufferAttribute, nor = wallGeo.attributes.normal as THREE.BufferAttribute;
+    // UVs: the photo's own pixels wherever the camera saw the surface; undercuts sample the crown's extended
+    // shading just outside the outline. Colour (photo layer only): 1.0 where seen (exact at rest), baked light below.
+    const P = geo.attributes.position as THREE.BufferAttribute, Nn = geo.attributes.normal as THREE.BufferAttribute;
     const nm = new THREE.Matrix3().getNormalMatrix(pivot.matrixWorld);
     const L = new THREE.Vector3(-0.35, 0.75, 0.55).normalize();
     const v = new THREE.Vector3(), n = new THREE.Vector3(), w = new THREE.Vector3();
     const uv: number[] = [], cols: number[] = [];
-    for (let i = 0; i < pos.count; i++) {
-      w.fromBufferAttribute(pos, i).applyMatrix4(pivot.matrixWorld);
-      n.fromBufferAttribute(nor, i);
+    for (let i = 0; i < P.count; i++) {
+      w.fromBufferAttribute(P, i).applyMatrix4(pivot.matrixWorld);
+      n.fromBufferAttribute(Nn, i);
       const lambert = Math.max(0, n.dot(L));
       n.applyMatrix3(nm).normalize();
       const facing = n.dot(v.copy(cam.position).sub(w).normalize());
@@ -364,22 +353,54 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
       const q = { x: (w.x * 0.5 + 0.5) * W, y: (-w.y * 0.5 + 0.5) * H };
       const k = 1 + Math.max(0, 0.35 - facing) * 0.9;
       uv.push((c.x + (q.x - c.x) * k) / W, 1 - (c.y + (q.y - c.y) * k) / H);
-      const seen = THREE.MathUtils.smoothstep(facing, 0.05, 0.35);
-      const shade = THREE.MathUtils.lerp(0.8 + 0.3 * lambert, 1, seen);
+      const shade = THREE.MathUtils.lerp(0.8 + 0.3 * lambert, 1, THREE.MathUtils.smoothstep(facing, 0.05, 0.35));
       cols.push(shade, shade, shade);
     }
-    wallGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    wallGeo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   }
 
-  // unlit + not tone-mapped: at rest the crown shows the photo's pixels exactly
-  const top = new THREE.Mesh(topGeo, new THREE.MeshBasicMaterial({ map: photo, transparent: true, toneMapped: false, side: THREE.DoubleSide }));
-  const walls = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map: photo, vertexColors: true, transparent: true, toneMapped: false, side: THREE.DoubleSide }));
+  // zirconia albedo: the same crown, with the photo's own glare and flash highlights calmed (real light adds its own)
+  const alb = document.createElement("canvas");
+  alb.width = W;
+  alb.height = H;
+  const ac = alb.getContext("2d")!;
+  ac.filter = "blur(1.5px)";
+  ac.drawImage(cv, 0, 0);
+  const img = ac.getImageData(0, 0, W, H), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    if (l > 200) { const k = 200 / l; d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; } // flatten specular glints
+    else if (l < 125) { const k = 125 / Math.max(l, 1); d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; } // no dark contact seams
+    d[i] = Math.min(255, d[i] * 1.04 + 4); d[i + 1] = Math.min(255, d[i + 1] * 1.04 + 3); d[i + 2] = Math.min(255, d[i + 2] * 1.04); // clean ceramic value
+  }
+  ac.putImageData(img, 0, 0);
+  const albedo = new THREE.CanvasTexture(alb);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.anisotropy = 8;
+  // fine relief from the patient's own fissures (darker grooves read as lower)
+  const bump = new THREE.CanvasTexture(cv);
+  bump.anisotropy = 8;
+
+  // layer 1, at rest: unlit and not tone-mapped, so the crown shows the photo's pixels exactly
+  const photoLayer = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: photo, vertexColors: true, transparent: true, toneMapped: false, side: THREE.DoubleSide }));
+  photoLayer.userData.layer = "photo";
+  // layer 2, once lifted: polished, glazed monolithic zirconia (high refractive index, glossy clearcoat, real reflections)
+  const lit = new THREE.MeshPhysicalMaterial({
+    map: albedo, bumpMap: bump, bumpScale: 0.35,
+    roughness: 0.2, metalness: 0, ior: 2.15, specularIntensity: 0.7, specularColor: new THREE.Color("#fff6ea"),
+    clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.25, sheenRoughness: 0.4, sheenColor: new THREE.Color("#fff2df"),
+    emissiveMap: albedo, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.12, // a hint of translucency
+    envMapIntensity: 1.1, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  lit.userData.layer = "lit";
+  const litLayer = new THREE.Mesh(geo, lit);
+  litLayer.renderOrder = 1;
   const old = model.getObjectByName("Crown");
   if (old) model.remove(old);
   const crown = new THREE.Group();
   crown.name = "Crown";
-  crown.add(top, walls);
+  crown.add(photoLayer, litLayer);
   model.add(crown);
 }
 
@@ -462,7 +483,7 @@ export const Env: React.FC = () => {
   return null;
 };
 
-export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: number; show: Record<Part, number> }> = ({ p, model, explode, show }) => {
+export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: number; show: Record<Part, number>; lit?: number }> = ({ p, model, explode, show, lit = 0 }) => {
   const { outer, tilt } = useMemo(() => rig(p), [p]);
   model.children.forEach((c) => {
     const part = c.name.replace(/_/g, " ") as Part; // GLTFLoader turns spaces into underscores
@@ -473,8 +494,11 @@ export const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; exp
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
         const mat = mesh.material as THREE.MeshStandardMaterial;
-        mat.opacity = show[part];
-        mat.depthWrite = show[part] > 0.99;
+        // a crown "lit" layer sits over its exact-photo layer and fades in once the crown leaves the photo
+        const k = mat.userData.layer === "lit" ? lit : 1;
+        mat.opacity = show[part] * k;
+        mat.depthWrite = mat.userData.layer === "lit" ? false : show[part] > 0.99;
+        mesh.visible = mat.opacity > 0.001;
       }
     });
     c.visible = show[part] > 0.001;
