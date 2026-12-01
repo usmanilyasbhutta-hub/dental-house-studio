@@ -70,7 +70,8 @@ sun("Under", aim((-0.2, -0.7, 0.7)), 1.0, 40)
 sun("Rim", aim((0.3, 0.6, -0.8)), 2.4, 10)
 
 def softbox(name, loc, size, strength):
-    bpy.ops.mesh.primitive_plane_add(size=size, location=loc)
+    # round light: a disc, so its reflection on the glaze is a soft round highlight (never a rectangle)
+    bpy.ops.mesh.primitive_circle_add(vertices=96, radius=size / 2, fill_type="NGON", location=loc)
     o = bpy.context.active_object
     o.name = name
     from mathutils import Vector
@@ -82,26 +83,15 @@ def softbox(name, loc, size, strength):
     em = nt.nodes.new("ShaderNodeEmission")
     em.inputs["Strength"].default_value = strength
     out = nt.nodes.new("ShaderNodeOutputMaterial")
-    tc = nt.nodes.new("ShaderNodeTexCoord")
-    mp = nt.nodes.new("ShaderNodeMapping")
-    mp.inputs["Location"].default_value = (-0.5, -0.5, 0)
-    gr = nt.nodes.new("ShaderNodeTexGradient")
-    gr.gradient_type = "SPHERICAL"
-    ramp = nt.nodes.new("ShaderNodeValToRGB")  # soft round falloff
-    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.5, 1.0  # round: dark by the edge
-    nt.links.new(tc.outputs["UV"], mp.inputs["Vector"])
-    nt.links.new(mp.outputs["Vector"], gr.inputs["Vector"])
-    nt.links.new(gr.outputs["Fac"], ramp.inputs["Fac"])
-    nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
     nt.links.new(em.outputs[0], out.inputs[0])
     o.data.materials.append(m)
     o.visible_camera = False
     o.visible_shadow = False
 
-softbox("SoftboxTop", (-60, 220, 160), 260, 14)
-softbox("SoftboxSide", (240, 30, 120), 220, 8)
-softbox("SoftboxLow", (-200, -160, 140), 240, 6)  # lifts the cervical third
-softbox("StripBack", (-120, 60, -220), 320, 6)
+softbox("SoftboxTop", (-60, 220, 160), 260, 7)
+softbox("SoftboxSide", (240, 30, 120), 220, 4)
+softbox("SoftboxLow", (-200, -160, 140), 240, 3)  # lifts the cervical third
+softbox("StripBack", (-120, 60, -220), 320, 3)
 
 world = bpy.data.worlds.new("World")
 scn.world = world
@@ -205,16 +195,44 @@ sub = crown.modifiers.new("Smooth", "SUBSURF")  # smooth silhouette, no facets
 sub.levels = sub.render_levels = 2
 parts["Crown"] = crown
 
-# ---------- frames
+# ---------- frames (only the region around the assembly is traced; identical poses are reused, e.g. the label hold)
+import hashlib
+import shutil
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector
+
+def region():
+    deps = bpy.context.evaluated_depsgraph_get()
+    xs, ys = [], []
+    for o in parts.values():
+        ev = o.evaluated_get(deps)
+        for c in ev.bound_box:
+            v = world_to_camera_view(scn, cam, o.matrix_world @ Vector(c))
+            xs.append(v.x)
+            ys.append(v.y)
+    pad = 0.04
+    return max(0, min(xs) - pad), min(1, max(xs) + pad), max(0, min(ys) - pad), min(1, max(ys) + pad)
+
+done = {}
 for pose in cfg["poses"]:
     f = pose["frame"]
     if only and f not in only:
         continue
+    out_path = os.path.join(d, f"f{f:04d}.png")
+    key = hashlib.md5(json.dumps([round(pose["dist"], 4)] + [[round(x, 4) for x in pose["parts"][n]] for n in sorted(parts)]).encode()).hexdigest()
+    if key in done:
+        shutil.copyfile(done[key], out_path)
+        print("reused", f, flush=True)
+        continue
     cam.location = (0, 0, pose["dist"])
     cam.rotation_euler = (0, 0, 0)
     for nm, o in parts.items():
-        M = Matrix([pose["parts"][nm][i::4] for i in range(4)])  # column-major → rows
-        o.matrix_world = M
-    scn.render.filepath = os.path.join(d, f"f{f:04d}.png")
+        o.matrix_world = Matrix([pose["parts"][nm][i::4] for i in range(4)])  # column-major → rows
+    bpy.context.view_layer.update()
+    x0, x1, y0, y1 = region()
+    scn.render.use_border, scn.render.use_crop_to_border = True, False
+    scn.render.border_min_x, scn.render.border_max_x, scn.render.border_min_y, scn.render.border_max_y = x0, x1, y0, y1
+    scn.render.filepath = out_path
     bpy.ops.render.render(write_still=True)
+    done[key] = out_path
     print("rendered", f, flush=True)
