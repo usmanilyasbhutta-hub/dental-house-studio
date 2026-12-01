@@ -1,0 +1,39 @@
+"""Crown colour map for Cycles, same recipe as the Remotion crown (src/templates/ImplantReveal.tsx):
+the patient's crown inside its traced outline, its own shading grown outward (so walls never pick up gum),
+photo glare and dark contact seams calmed. Usage: python3 crown_textures.py <photo> <outline.json> <out.png>"""
+import json, sys
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+photo, outline_json, out = sys.argv[1:4]
+im = Image.open(photo).convert("RGB")
+W, H = im.size
+pts = [tuple(p) for p in json.load(open(outline_json))]
+mask = Image.new("L", (W, H), 0)
+ImageDraw.Draw(mask).polygon(pts, fill=255)
+only = Image.new("RGBA", (W, H))
+only.paste(im, (0, 0), mask)
+xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+# smooth outward fill (normalised convolution): every pixel outside the outline takes a soft average of the
+# nearby crown pixels, so walls the photo never saw get the crown's own colour without blocks or seams
+rgb = np.asarray(im).astype(np.float32)
+m = (np.asarray(mask) > 0).astype(np.float32)
+fill = np.zeros_like(rgb)
+wsum = np.zeros_like(m)
+for rad in (12, 30, 70, 160):
+    num = cv2.GaussianBlur(rgb * m[..., None], (0, 0), rad)
+    den = cv2.GaussianBlur(m, (0, 0), rad)
+    ok = (den > 1e-3) & (wsum < 1e-3)
+    fill[ok] = num[ok] / den[ok, None]
+    wsum[ok] = 1
+fill[wsum < 1e-3] = (184, 150, 112)
+out_rgb = fill * (1 - m[..., None]) + rgb * m[..., None]
+canvas = Image.fromarray(out_rgb.clip(0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(3))
+a = np.asarray(canvas).astype(np.float32)
+lum = a @ np.array([0.299, 0.587, 0.114], np.float32)
+k = np.where(lum > 185, 185 / np.maximum(lum, 1), np.where(lum < 125, 125 / np.maximum(lum, 1), 1.0))[..., None]
+a = np.clip(a * k * 1.04 + np.array([4, 3, 0], np.float32), 0, 255)
+Image.fromarray(a.astype(np.uint8)).save(out)
+print("albedo →", out)

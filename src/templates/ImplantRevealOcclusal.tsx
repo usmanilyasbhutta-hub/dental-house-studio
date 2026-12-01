@@ -24,6 +24,9 @@ export type ImplantOcclusalProps = ImplantRevealProps & {
   viewTiltDeg: number; // tilt once turned (90 = straight down the axis, 0 = side-on)
   viewSpinDeg: number; // extra turn about the long axis so it reads as 3D
   labelOffsets: Record<Part, { dx: number; dy: number; side?: "left" | "right" }>;
+  /** Path-traced frames (scripts/blender/render_implant_occlusal.py): folder under public/ and which frames exist.
+   *  Where present they replace the real-time zirconia/titanium; the exact-photo crown still handles the rest pose. */
+  cycles?: { dir: string; frames: "all" | number[] };
 };
 
 export const implantOcclusalDefaults: ImplantOcclusalProps = {
@@ -65,10 +68,8 @@ const T = {
 
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
-  const f = useCurrentFrame();
-  const model = useModel(p.model, p); // builds the patient's crown at rest (straight-down view)
-
+/** Everything that moves, for frame f. Pure, so the Blender (Cycles) export uses exactly the same motion. */
+export function occlusalState(p: ImplantOcclusalProps, f: number) {
   const lift = r(f, T.lift[0], T.lift[1], 0, 1, Easing.bezier(0.5, 0, 0.2, 1)) * (1 - r(f, T.land[0], T.land[1], 0, 1, Easing.bezier(0.6, 0, 0.3, 1)));
   const turn = r(f, T.turn[0], T.turn[1]) * (1 - r(f, T.turnBack[0], T.turnBack[1]));
   const explode = r(f, T.explode[0], T.explode[1], 0, 1, Easing.bezier(0.45, 0, 0.2, 1)) * (1 - r(f, T.reseat[0], T.reseat[1], 0, 1, Easing.bezier(0.5, 0, 0.3, 1)));
@@ -78,16 +79,26 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
   // zirconia lighting comes on as the crown leaves the photo, and goes back to the exact photo before it lands
   const lit = r(f, T.lift[0] + 5, T.lift[0] + 45) * (1 - r(f, T.land[0], T.land[0] + 28));
 
-  const pNow = useMemo(() => ({
+  const pNow: ImplantOcclusalProps = {
     ...p,
     site: { x: mix(p.site.x, p.liftTo.x, lift), y: mix(p.site.y, p.liftTo.y, lift) },
     pxPerMm: mix(p.pxPerMm, p.liftPxPerMm, lift),
     tiltDeg: mix(p.tiltDeg, p.viewTiltDeg, turn),
     spinDeg: p.spinDeg + p.viewSpinDeg * turn,
-  }), [p, lift, turn]);
+  };
+  return { lift, turn, explode, blur, crownOn, labelFade, lit, pNow };
+}
+
+export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
+  const f = useCurrentFrame();
+  const model = useModel(p.model, p); // builds the patient's crown at rest (straight-down view)
+
+  const { lift, explode, blur, crownOn, labelFade, lit, pNow: pState } = occlusalState(p, f);
+  const pNow = useMemo(() => pState, [pState.site.x, pState.site.y, pState.pxPerMm, pState.tiltDeg, pState.spinDeg]); // eslint-disable-line react-hooks/exhaustive-deps
   const { dist, toScreen } = useMemo(() => rig(pNow), [pNow]);
 
   // the whole assembly travels with the crown; it is hidden under the crown until the turn shows it
+  const cyclesFrame = p.cycles && (p.cycles.frames === "all" || p.cycles.frames.includes(f)) ? f : null;
   const show: Record<Part, number> = { Crown: crownOn, "Abutment screw": crownOn, Abutment: crownOn, "Implant fixture": crownOn };
   const bgFilter = blur > 0 ? `blur(${14 * blur}px) brightness(${1 - 0.4 * blur}) saturate(${1 - 0.25 * blur})` : undefined;
   const crownPath = "M" + p.crownOutline.map(([x, y]) => `${x},${y}`).join(" L") + " Z";
@@ -104,14 +115,17 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
         )}
       </AbsoluteFill>
       {model && crownOn > 0 && (
-        <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0 }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
+        <ThreeCanvas width={W} height={H} style={{ position: "absolute", inset: 0, opacity: cyclesFrame !== null ? 1 - lit : 1 }} gl={{ antialias: true, alpha: true }} camera={{ fov: FOV, position: [0, 0, dist] }}>
           <CameraRig dist={dist} />
           <Env />
           <ambientLight intensity={0.25} />
           <directionalLight position={[-60, 120, 160]} intensity={2.2} />
           <directionalLight position={[120, -40, 60]} intensity={0.6} color={"#ffd9b0"} />
-          <Assembly p={pNow} model={model} explode={explode} show={show} lit={lit} />
+          <Assembly p={pNow} model={model} explode={explode} show={show} lit={cyclesFrame !== null ? 0 : lit} />
         </ThreeCanvas>
+      )}
+      {cyclesFrame !== null && lit > 0.001 && (
+        <Img src={staticFile(`${p.cycles!.dir}/f${String(cyclesFrame).padStart(4, "0")}.png`)} style={{ position: "absolute", width: W, height: H, opacity: lit }} />
       )}
       {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {
         const to = toScreen(part, ANCHOR_Y[part], explode);

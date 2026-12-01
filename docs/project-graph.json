@@ -121,8 +121,8 @@
 },
 {
 "file": "CLAUDE.md",
-"kb": 9.8,
-"tokens": 2507,
+"kb": 10.2,
+"tokens": 2601,
 "purpose": "Dental House Studio: instructions for Claude",
 "exports": []
 },
@@ -387,8 +387,8 @@
 },
 {
 "file": "docs/taste.md",
-"kb": 12.5,
-"tokens": 3197,
+"kb": 13.2,
+"tokens": 3356,
 "purpose": "Dental House: taste ledger",
 "exports": []
 },
@@ -1183,8 +1183,8 @@
 },
 {
 "file": "src/templates/ImplantReveal.tsx",
-"kb": 40.4,
-"tokens": 10342,
+"kb": 43.3,
+"tokens": 11081,
 "purpose": "Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).",
 "exports": [
 "IMPLANT_REVEAL_FRAMES",
@@ -1200,7 +1200,9 @@
 "Part",
 "ANCHOR_Y",
 "rig",
+"anatomicCrownGeometry",
 "buildAnatomicCrown",
+"partMatrices",
 "useModel",
 "Env",
 "Assembly",
@@ -1211,13 +1213,14 @@
 },
 {
 "file": "src/templates/ImplantRevealOcclusal.tsx",
-"kb": 6.7,
-"tokens": 1710,
+"kb": 8.1,
+"tokens": 2061,
 "purpose": "Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real",
 "exports": [
 "IMPLANT_OCCLUSAL_FRAMES",
 "ImplantOcclusalProps",
 "implantOcclusalDefaults",
+"occlusalState",
 "ImplantRevealOcclusal"
 ]
 },

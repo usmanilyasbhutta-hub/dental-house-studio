@@ -244,7 +244,7 @@ function projectPatientCrown(p: ImplantRevealProps, model: THREE.Group, photo: T
  * with a molar profile: slight bulge at the height of contour, then a taper to a round cervical margin on the abutment.
  * Wall colour comes from the crown's own edge pixels, a little warmer toward the cervical third.
  */
-export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, photo: THREE.Texture, cv: HTMLCanvasElement) {
+export function anatomicCrownGeometry(p: ImplantRevealProps) {
   const { outer, tilt, cam } = rig(p);
   const o = new THREE.Object3D();
   o.position.copy(outer.position);
@@ -359,7 +359,12 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
   }
+  geo.userData = { M, TOP_ROWS, WALL_ROWS, centre: c }; // layout, for exporters (Cycles wall mapping)
+  return geo;
+}
 
+export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, photo: THREE.Texture, cv: HTMLCanvasElement) {
+  const geo = anatomicCrownGeometry(p);
   // zirconia albedo: the same crown, with the photo's own glare and flash highlights calmed (real light adds its own)
   const alb = document.createElement("canvas");
   alb.width = W;
@@ -402,6 +407,32 @@ export function buildAnatomicCrown(p: ImplantRevealProps, model: THREE.Group, ph
   crown.name = "Crown";
   crown.add(photoLayer, litLayer);
   model.add(crown);
+}
+
+/** World matrix of each part for a pose (same chain as <Assembly>), for exporting to Blender. baseY = node offsets. */
+export function partMatrices(p: ImplantRevealProps, explode: number, baseY: Record<Part, number>) {
+  const { outer, tilt } = rig(p);
+  const o = new THREE.Object3D();
+  o.position.copy(outer.position);
+  o.rotation.z = outer.rotZ;
+  const m = new THREE.Object3D();
+  m.rotation.x = tilt;
+  o.add(m);
+  const spin = new THREE.Object3D();
+  spin.rotation.y = THREE.MathUtils.degToRad(p.spinDeg);
+  m.add(spin);
+  const pivot = new THREE.Object3D();
+  pivot.position.y = -ANCHOR_Y_CROWN_MID;
+  spin.add(pivot);
+  const out = {} as Record<Part, number[]>;
+  for (const part of PARTS) {
+    const node = new THREE.Object3D();
+    node.position.y = baseY[part] + (EXPLODE[part] - EXPLODE_CENTRE) * explode;
+    pivot.add(node);
+    o.updateMatrixWorld(true);
+    out[part] = node.matrixWorld.toArray(); // column-major
+  }
+  return out;
 }
 
 export const useModel = (src: string, p: ImplantRevealProps) => {
