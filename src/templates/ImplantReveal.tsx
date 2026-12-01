@@ -27,7 +27,9 @@ export type ImplantRevealProps = {
   pxPerMm: number;
   axisDeg: number; // screen angle of the crown→apex axis (0 = pointing right, +ve = clockwise/down)
   tiltDeg: number; // how far the crown end tips toward the camera
-  crown: { x: number; y: number; rx: number; ry: number }; // ellipse around the real crown (px)
+  spinDeg: number; // rotation about the long axis (which face of the crown looks at the camera)
+  /** Outline of the patient's real crown in the photo (px), traced by hand. The crown itself is used, not a model. */
+  crownOutline: [number, number][];
   section: { halfWidth: number; gumAbove: number; belowApex: number }; // cross-section slab (px)
 };
 
@@ -38,8 +40,13 @@ export const implantRevealDefaults: ImplantRevealProps = {
   site: { x: 440, y: 1022 },
   pxPerMm: 29,
   axisDeg: 36,
-  tiltDeg: 20,
-  crown: { x: 365, y: 968, rx: 95, ry: 140 },
+  tiltDeg: 0,
+  spinDeg: 270, // buccal face of the crown toward the camera (matched to the photo)
+  crownOutline: [
+    [300, 846], [322, 841], [347, 842], [371, 848], [391, 858], [406, 872], [418, 894], [428, 919], [435, 945], [438, 970],
+    [436, 996], [430, 1021], [420, 1045], [405, 1067], [386, 1084], [362, 1096], [340, 1100], [318, 1091], [306, 1072],
+    [300, 1046], [298, 1018], [298, 992], [302, 970], [311, 952], [318, 928], [318, 898], [312, 870],
+  ],
   section: { halfWidth: 130, gumAbove: 70, belowApex: 140 },
 };
 
@@ -101,10 +108,73 @@ function rig(p: ImplantRevealProps) {
     v.project(cam);
     return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H };
   };
-  return { dist, outer, tilt, toScreen };
+  return { dist, outer, tilt, toScreen, cam };
 }
 
-const useModel = (src: string) => {
+/**
+ * Camera projection: fit the model crown to the patient's crown outline in the photo, then paint it with the
+ * photo's own pixels as seen from the photo's viewpoint. At rest it is indistinguishable from the photo;
+ * when it lifts off it carries the patient's real crown surface and shade. Nothing is generated or retouched.
+ */
+function projectPatientCrown(p: ImplantRevealProps, model: THREE.Group, photo: THREE.Texture) {
+  const { outer, tilt, cam } = rig(p);
+  const crown = model.getObjectByName("Crown") as THREE.Mesh;
+  const o = new THREE.Object3D();
+  o.position.copy(outer.position);
+  o.rotation.z = outer.rotZ;
+  const m = new THREE.Object3D();
+  m.rotation.x = tilt;
+  o.add(m);
+  const spin = new THREE.Object3D();
+  spin.rotation.y = THREE.MathUtils.degToRad(p.spinDeg);
+  m.add(spin);
+  const pivot = new THREE.Object3D();
+  pivot.position.y = -ANCHOR_Y_CROWN_MID;
+  spin.add(pivot);
+  const holder = new THREE.Object3D();
+  holder.position.copy(crown.position); // crown at rest (assembled)
+  pivot.add(holder);
+  o.updateMatrixWorld(true);
+
+  const geo = crown.geometry.clone();
+  const project = () => {
+    const a = geo.attributes.position as THREE.BufferAttribute;
+    const out: Pt[] = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < a.count; i++) {
+      v.fromBufferAttribute(a, i).applyMatrix4(holder.matrixWorld).project(cam);
+      out.push({ x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H });
+    }
+    return out;
+  };
+  const box = (pts: Pt[]) => {
+    const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  };
+  const target = box(p.crownOutline.map(([x, y]) => ({ x, y })));
+  // 1) size: match the silhouette's area
+  geo.computeBoundingBox();
+  const c = geo.boundingBox!.getCenter(new THREE.Vector3());
+  let b = box(project());
+  const k = Math.sqrt(((target.x1 - target.x0) * (target.y1 - target.y0)) / ((b.x1 - b.x0) * (b.y1 - b.y0)));
+  geo.translate(-c.x, -c.y, -c.z).scale(k, k, k).translate(c.x, c.y, c.z);
+  // 2) position: match the silhouette's centre (screen shift → crown-local shift)
+  b = box(project());
+  const dx = (target.x0 + target.x1) / 2 - (b.x0 + b.x1) / 2, dy = (target.y0 + target.y1) / 2 - (b.y0 + b.y1) / 2;
+  const shift = new THREE.Vector3(dx / p.pxPerMm, -dy / p.pxPerMm, 0).applyMatrix4(new THREE.Matrix4().extractRotation(holder.matrixWorld).invert());
+  geo.translate(shift.x, shift.y, shift.z);
+  // 3) paint: each vertex samples the photo where the camera sees it
+  const uv = project().flatMap((q) => [q.x / W, 1 - q.y / H]);
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  crown.geometry = geo;
+  // mostly self-lit by the projected photo (so it matches at rest), with a little real light response once it moves
+  crown.material = new THREE.MeshStandardMaterial({
+    map: photo, emissiveMap: photo, emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 0.72,
+    roughness: 0.35, metalness: 0, envMapIntensity: 0.35, transparent: true,
+  });
+}
+
+const useModel = (src: string, p: ImplantRevealProps) => {
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const [handle] = useState(() => delayRender("load implant GLB"));
   useEffect(() => {
@@ -120,17 +190,48 @@ const useModel = (src: string) => {
           if (mesh.isMesh) {
             const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
             mat.transparent = true;
-            // match the patient's real crown shade (sampled from the photo) so the swap is invisible
-            if (mesh.name === "Crown") {
-              mat.color.setRGB(196 / 255, 166 / 255, 124 / 255, THREE.SRGBColorSpace);
-              mat.roughness = 0.42;
-              mat.envMapIntensity = 0.6;
-            }
             mesh.material = mat;
           }
         });
-        setScene(root);
-        continueRender(handle);
+        new THREE.TextureLoader().load(staticFile(p.photo), (photoTex) => {
+          // crown-only plate: the patient's crown inside its outline, the crown's own shade outside it,
+          // so gum or neighbouring teeth never bleed onto the model's edges
+          const img = photoTex.image as HTMLImageElement;
+          const cv = document.createElement("canvas");
+          cv.width = W;
+          cv.height = H;
+          const ctx = cv.getContext("2d")!;
+          const outline = (c: CanvasRenderingContext2D) => {
+            c.beginPath();
+            p.crownOutline.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+            c.closePath();
+          };
+          const only = document.createElement("canvas");
+          only.width = W;
+          only.height = H;
+          const oc = only.getContext("2d")!;
+          oc.save(); outline(oc); oc.clip(); oc.drawImage(img, 0, 0, W, H); oc.restore();
+          const xs = p.crownOutline.map((q) => q[0]), ys = p.crownOutline.map((q) => q[1]);
+          const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+          ctx.fillStyle = "rgb(184,150,112)"; // median of the real crown, sampled from the photo
+          ctx.fillRect(0, 0, W, H);
+          // grow the crown's own shading outward (blurred, enlarged copies), then the crisp crown on top
+          for (const [k, blur] of [[1.6, 22], [1.35, 14], [1.15, 6]] as const) {
+            ctx.save();
+            ctx.filter = `blur(${blur}px)`;
+            ctx.translate(cx, cy);
+            ctx.scale(k, k);
+            ctx.translate(-cx, -cy);
+            ctx.drawImage(only, 0, 0);
+            ctx.restore();
+          }
+          ctx.drawImage(only, 0, 0);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          projectPatientCrown(p, root, tex);
+          setScene(root);
+          continueRender(handle);
+        });
       },
       undefined,
       (e) => { throw e; },
@@ -171,8 +272,10 @@ const Assembly: React.FC<{ p: ImplantRevealProps; model: THREE.Group; explode: n
   return (
     <group position={outer.position} rotation={[0, 0, outer.rotZ]}>
       <group rotation={[tilt, 0, 0]}>
-        <group position={[0, -ANCHOR_Y_CROWN_MID, 0]}>
-          <primitive object={model} />
+        <group rotation={[0, THREE.MathUtils.degToRad(p.spinDeg), 0]}>
+          <group position={[0, -ANCHOR_Y_CROWN_MID, 0]}>
+            <primitive object={model} />
+          </group>
         </group>
       </group>
     </group>
@@ -287,7 +390,7 @@ const Section: React.FC<{ s: ReturnType<typeof slab>; fixtureW: number }> = ({ s
 
 export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
   const f = useCurrentFrame();
-  const model = useModel(p.model);
+  const model = useModel(p.model, p);
   const { dist, toScreen } = useMemo(() => rig(p), [p]);
   const s = useMemo(() => slab(p, toScreen), [p, toScreen]);
   const fixtureW = 4.9 * p.pxPerMm;
@@ -316,7 +419,7 @@ export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
   // fixture shows with the section; abutment, screw and crown join for the full assembly
   const fixtureShow = sectionOn ? r(f, T.lift[0] + 20, T.lift[0] + 50) * (1 - r(f, T.drop[0], T.drop[0] + 18)) : 0;
   const show: Record<Part, number> = {
-    Crown: assembly * (0.55 + 0.45 * crownSolid),
+    Crown: assembly * (1 - 0.45 * (1 - crownSolid)), // see-through in place, solid once it lifts off // the model crown, painted with the patient's own crown (camera projection)
     "Abutment screw": assembly,
     Abutment: assembly,
     "Implant fixture": fixtureShow,
@@ -340,7 +443,9 @@ export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
   ];
 
   const bgFilter = dim > 0 ? `blur(${7 * dim}px) brightness(${1 - 0.42 * dim}) saturate(${1 - 0.3 * dim})` : undefined;
-  const crownMask = `radial-gradient(ellipse ${p.crown.rx}px ${p.crown.ry}px at ${p.crown.x}px ${p.crown.y}px, #000 0%, #000 65%, transparent 100%)`;
+  const crownPath = "M" + p.crownOutline.map(([x, y]) => `${x},${y}`).join(" L") + " Z";
+  const crownClip = `path('${crownPath}')`;
+
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
@@ -348,7 +453,7 @@ export const ImplantReveal: React.FC<ImplantRevealProps> = (p) => {
         <AbsoluteFill style={{ filter: bgFilter }}>
           <Img src={staticFile(p.photo)} style={{ width: W, height: H, objectFit: "contain" }} />
           {crownOut > 0.001 && (
-            <AbsoluteFill style={{ WebkitMaskImage: crownMask, maskImage: crownMask, opacity: crownOut }}>
+            <AbsoluteFill style={{ clipPath: crownClip, opacity: crownOut }}>
               <Img src={staticFile(p.photo)} style={{ width: W, height: H, filter: TISSUE }} />
             </AbsoluteFill>
           )}
