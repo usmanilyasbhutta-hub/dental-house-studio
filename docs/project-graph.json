@@ -387,8 +387,8 @@
 },
 {
 "file": "docs/taste.md",
-"kb": 13.2,
-"tokens": 3356,
+"kb": 15.3,
+"tokens": 3907,
 "purpose": "Dental House: taste ledger",
 "exports": []
 },
@@ -420,6 +420,21 @@
 "audio_stats",
 "sheet",
 "main"
+]
+},
+{
+"file": "scripts/audio/implant_occlusal_score.py",
+"kb": 5.1,
+"tokens": 1297,
+"purpose": "Original score for the occlusal implant reveal (20 s, synthesised here, no samples, no licences needed).",
+"exports": [
+"hz",
+"add",
+"env",
+"pad",
+"bell",
+"pluck",
+"swell"
 ]
 },
 {
@@ -463,6 +478,13 @@
 ]
 },
 {
+"file": "scripts/blender/crown_textures.py",
+"kb": 2.7,
+"tokens": 702,
+"purpose": "Crown colour map for Cycles, same recipe as the Remotion crown (src/templates/ImplantReveal.tsx):",
+"exports": []
+},
+{
 "file": "scripts/blender/directions.py",
 "kb": 16.4,
 "tokens": 4196,
@@ -478,6 +500,13 @@
 "camera",
 "backdrop"
 ]
+},
+{
+"file": "scripts/blender/export_implant_occlusal.ts",
+"kb": 2.8,
+"tokens": 713,
+"purpose": "Export the occlusal implant reveal for Cycles: the patient's anatomic crown (OBJ, model space, photo UVs) and,",
+"exports": []
 },
 {
 "file": "scripts/blender/library.txt",
@@ -523,6 +552,20 @@
 "preview",
 "selftest",
 "main"
+]
+},
+{
+"file": "scripts/blender/render_implant_occlusal.py",
+"kb": 10.3,
+"tokens": 2624,
+"purpose": "Path-traced (Cycles) frames of the implant assembly for the occlusal implant reveal.",
+"exports": [
+"sun",
+"aim",
+"softbox",
+"principled",
+"micro_bump",
+"region"
 ]
 },
 {
@@ -1183,8 +1226,8 @@
 },
 {
 "file": "src/templates/ImplantReveal.tsx",
-"kb": 43.3,
-"tokens": 11081,
+"kb": 48.4,
+"tokens": 12380,
 "purpose": "Implant reveal: ONE continuous shot on a real clinical photo (storyboard approved 2026-12-01).",
 "exports": [
 "IMPLANT_REVEAL_FRAMES",
@@ -1198,6 +1241,9 @@
 "r",
 "PARTS",
 "Part",
+"Explode",
+"explodeY",
+"partTurn",
 "ANCHOR_Y",
 "rig",
 "anatomicCrownGeometry",
@@ -1213,8 +1259,8 @@
 },
 {
 "file": "src/templates/ImplantRevealOcclusal.tsx",
-"kb": 8.1,
-"tokens": 2061,
+"kb": 10.0,
+"tokens": 2561,
 "purpose": "Implant reveal, OCCLUSAL view (owner's sequence, 2026-12-01): one continuous shot on the patient's real",
 "exports": [
 "IMPLANT_OCCLUSAL_FRAMES",
@@ -1512,6 +1558,14 @@
 [
 "scripts/blender/composite_clip.py",
 "scripts/blender/modelgen.py"
+],
+[
+"scripts/blender/export_implant_occlusal.ts",
+"src/templates/ImplantReveal.tsx"
+],
+[
+"scripts/blender/export_implant_occlusal.ts",
+"src/templates/ImplantRevealOcclusal.tsx"
 ],
 [
 "scripts/lib.ts",
