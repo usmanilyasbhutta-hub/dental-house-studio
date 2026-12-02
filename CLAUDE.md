@@ -6,6 +6,8 @@ Every video starts as a YAML brief → validated → rendered with Remotion → 
 ## Golden rules (never break these)
 1. **Never publish, post, boost or schedule anything** without the user's explicit go-ahead in this conversation. Final approval is always a dentist's.
 2. **Patient privacy:** real case photos live in `public/cases/<case_id>/` and consent forms in `assets/cases/<case_id>/`. Both are gitignored. Never commit them, never upload them anywhere the user didn't ask for, and never show patient names or Dental Align IDs (`DH-0147`) on screen.
+   Consent (owner rule, 2026-12-02): a **signed form only when the face is visible** (`identifiable: true`). With no face visible, recorded verbal consent is enough (`consent: { kind: verbal, signed_on, recorded_by, scope }`).
+   **Posting rules** (PMDC / Healthcare Commission / platform policy) apply to every post, an ad or a simple reel alike.
 3. **Honest clinical content:** before/after photos are shown unwarped and uncropped (`objectFit: contain`, same box). No retouching, no AI-generated "results", no stock smiles presented as patients.
 4. **Claims:** no "guaranteed / painless / permanent / best / cheapest / 100% / miracle / cure". The banned list is in `src/brief/compliance.ts`. Education claims need a source (PubMed connector) in `sources`.
 5. **Clinic facts** come only from `src/brand.ts` (`clinic`: phone/WhatsApp, Instagram, doctors, address). Don't invent websites, hours or prices. Ask.

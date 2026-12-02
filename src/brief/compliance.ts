@@ -85,15 +85,7 @@ export function checkCompliance(b: Brief, env: ComplianceEnv): Finding[] {
       if (!env.fileExists(`public/${p}`)) err("assets", `missing image public/${p}`);
     if (b.demo) {
       warn("demo", "demo case: watermarked, must not be published");
-    } else if (!b.consent) {
-      err("consent", "clinical case needs written patient consent (consent.file)");
-    } else {
-      if (!env.fileExists(b.consent.file)) err("consent", `consent file not found: ${b.consent.file}`);
-      if (b.consent.file.startsWith("public/")) err("consent", "consent forms must never be inside public/");
-      if (!b.consent.scope.includes("social-media")) err("consent", "consent scope does not cover social media");
-      if (b.identifiable && !b.consent.scope.includes("social-media"))
-        err("consent", "identifiable patient needs explicit social-media consent");
-    }
+    } else checkConsent(b, env, err);
   }
 
   if (b.type === "talking-head") {
@@ -196,14 +188,7 @@ export function checkCompliance(b: Brief, env: ComplianceEnv): Finding[] {
     const foci = b.scenes.filter((sc) => sc.focus).map((sc) => JSON.stringify(sc.focus));
     if (foci.length && (foci.length !== b.scenes.length || new Set(foci).size > 1))
       err("focus", "all chapters must use the same focus box (before/after must be framed identically)");
-    if (b.clinical && !b.demo) {
-      if (!b.consent) err("consent", "patient photos need written consent (consent.file)");
-      else {
-        if (!env.fileExists(b.consent.file)) err("consent", `consent file not found: ${b.consent.file}`);
-        if (b.consent.file.startsWith("public/")) err("consent", "consent forms must never be inside public/");
-        if (!b.consent.scope.includes("social-media")) err("consent", "consent scope does not cover social media");
-      }
-    }
+    if (b.clinical && !b.demo) checkConsent(b, env, err);
   }
 
   if (b.type === "photo-layout") {
@@ -211,14 +196,7 @@ export function checkCompliance(b: Brief, env: ComplianceEnv): Finding[] {
     if (b.layout === "split" && b.photos.length !== 2) err("layout", "split needs exactly 2 photos");
     if (b.layout === "grid" && b.photos.length < 2) err("layout", "grid needs 2–4 photos");
     if (b.layout !== "annotate" && (b.annotations.length || b.loupe)) warn("layout", "annotations/loupe are only drawn in the annotate layout");
-    if (b.clinical && !b.demo) {
-      if (!b.consent) err("consent", "patient photos need written consent (consent.file)");
-      else {
-        if (!env.fileExists(b.consent.file)) err("consent", `consent file not found: ${b.consent.file}`);
-        if (b.consent.file.startsWith("public/")) err("consent", "consent forms must never be inside public/");
-        if (!b.consent.scope.includes("social-media")) err("consent", "consent scope does not cover social media");
-      }
-    }
+    if (b.clinical && !b.demo) checkConsent(b, env, err);
   }
 
   if (b.type === "procedure") {
@@ -230,4 +208,24 @@ export function checkCompliance(b: Brief, env: ComplianceEnv): Finding[] {
     warn("review", "not yet approved by a dentist (review.approved_by); do not publish");
 
   return f;
+}
+
+type ConsentBrief = {
+  identifiable?: boolean;
+  consent?: { kind: "written" | "verbal"; file?: string; signed_on: string; recorded_by?: string; scope: string[] };
+};
+
+/** Owner rule (2026-12-02): signed form only when the face is visible; otherwise recorded verbal consent is enough. */
+function checkConsent(b: ConsentBrief, env: { fileExists: (p: string) => boolean }, err: (rule: string, m: string) => void) {
+  const c = b.consent;
+  if (!c) return err("consent", b.identifiable ? "face visible: needs a signed consent form (consent.file)" : "patient photos need recorded consent (consent: kind verbal + recorded_by, or a signed form)");
+  if (!c.scope.includes("social-media")) err("consent", "consent scope does not cover social media");
+  if (c.kind === "verbal") {
+    if (b.identifiable) err("consent", "face visible: verbal consent is not enough, a signed form is required");
+    if (!c.recorded_by) err("consent", "verbal consent: say who recorded it (consent.recorded_by)");
+  } else if (!c.file) err("consent", "written consent: consent.file is missing");
+  if (c.file) {
+    if (!env.fileExists(c.file)) err("consent", `consent file not found: ${c.file}`);
+    if (c.file.startsWith("public/")) err("consent", "consent forms must never be inside public/");
+  }
 }

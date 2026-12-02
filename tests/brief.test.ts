@@ -110,11 +110,18 @@ describe("compliance", () => {
     const real = {
       ...clone(demoCase),
       demo: false,
-      consent: { file: "assets/cases/demo-case/consent.pdf", signed_on: "2026-10-01", scope: ["social-media" as const] },
+      consent: { kind: "written" as const, file: "assets/cases/demo-case/consent.pdf", signed_on: "2026-10-01", scope: ["social-media" as const] },
     };
     expect(errors(real)).toEqual([]);
     expect(errors({ ...real, consent: { ...real.consent, file: "public/consent.pdf" } }).length).toBeGreaterThan(0);
     expect(errors({ ...real, consent: { ...real.consent, scope: ["print" as const] } }).length).toBeGreaterThan(0);
+  });
+  it("verbal consent is enough when the face is not visible (owner rule)", () => {
+    const verbal = { kind: "verbal" as const, signed_on: "2026-12-02", recorded_by: "Lead dentist", scope: ["social-media" as const, "ads" as const] };
+    const real = { ...clone(demoCase), demo: false, identifiable: false, consent: verbal };
+    expect(errors(real)).toEqual([]);
+    expect(errors({ ...real, identifiable: true }).some((f) => f.rule === "consent")).toBe(true);
+    expect(errors({ ...real, consent: { ...verbal, recorded_by: undefined } }).some((f) => f.rule === "consent")).toBe(true);
   });
   it("warns when not approved by a dentist", () => {
     const real = { ...clone(demoOffer), demo: false };

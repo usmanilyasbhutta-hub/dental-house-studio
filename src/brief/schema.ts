@@ -11,6 +11,21 @@ const isoDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "use YYYY-MM-DD")
   .or(z.date().transform((d) => d.toISOString().slice(0, 10)));
 
+/**
+ * Patient consent (owner rule, 2026-12-02): a signed form is required only when the patient's face is visible
+ * (identifiable). With no face visible, recorded verbal consent is enough: who took it, when, and what it covers.
+ */
+const consent = z.object({
+  kind: z.enum(["written", "verbal"]).default("written"),
+  /** Written consent: the signed form, kept OUTSIDE git, e.g. assets/cases/<case_id>/consent.pdf */
+  file: z.string().optional(),
+  /** Date consent was given (signed or spoken). */
+  signed_on: isoDate,
+  /** Verbal consent: who took it, e.g. "Lead dentist". */
+  recorded_by: z.string().optional(),
+  scope: z.array(z.enum(["social-media", "website", "ads", "print"])).min(1),
+});
+
 /** A file inside public/ (Remotion can only load assets from there). */
 const publicAsset = z
   .string()
@@ -100,14 +115,7 @@ export const caseBrief = base.extend({
   /** Visits / duration, factual. */
   timeline: line(40).optional(),
   identifiable: z.boolean().default(false),
-  consent: z
-    .object({
-      /** Kept OUTSIDE git, e.g. assets/cases/<case_id>/consent.pdf */
-      file: z.string(),
-      signed_on: isoDate,
-      scope: z.array(z.enum(["social-media", "website", "ads", "print"])).min(1),
-    })
-    .optional(),
+  consent: consent.optional(),
 });
 
 /** One spoken word with timing (seconds, relative to the trimmed footage). */
@@ -208,9 +216,9 @@ export const photoLayoutBrief = base.extend({
   caption: line(70).optional(),
   /** Patient photo? Then consent rules apply exactly as for clinical cases. */
   clinical: z.boolean().default(false),
-  consent: z
-    .object({ file: z.string(), signed_on: isoDate, scope: z.array(z.enum(["social-media", "website", "ads", "print"])).min(1) })
-    .optional(),
+  /** Patient's face visible (or otherwise identifiable)? Then a signed consent form is required. */
+  identifiable: z.boolean().default(false),
+  consent: consent.optional(),
 });
 export type PhotoLayoutBrief = z.infer<typeof photoLayoutBrief>;
 
@@ -248,9 +256,9 @@ export const anatomyMapBrief = base.extend({
     .max(3),
   seconds_per_region: z.number().min(1.2).max(4).default(2),
   clinical: z.boolean().default(false),
-  consent: z
-    .object({ file: z.string(), signed_on: isoDate, scope: z.array(z.enum(["social-media", "website", "ads", "print"])).min(1) })
-    .optional(),
+  /** Patient's face visible (or otherwise identifiable)? Then a signed consent form is required. */
+  identifiable: z.boolean().default(false),
+  consent: consent.optional(),
 });
 export type AnatomyMapBrief = z.infer<typeof anatomyMapBrief>;
 

@@ -13,6 +13,7 @@
 import React, { useMemo } from "react";
 import { AbsoluteFill, Easing, Img, staticFile, useCurrentFrame } from "remotion";
 import { ThreeCanvas } from "@remotion/three";
+import { clinic, colors } from "../brand";
 import {
   ANCHOR_Y, Assembly, CameraRig, Env, FOV, H, Label, W, r, rig, useModel,
   type Explode, type ImplantRevealProps, type Part,
@@ -81,7 +82,7 @@ const T = {
   turn: [95, 160], turnBack: [480, 530],
   spin: [95, 215], // one full turn about the long axis while it rises
   explode: [222, 262],
-  labels: [268, 288, 308, 328], labelsOut: [392, 404],
+  labels: [262, 278, 294, 310], labelsOut: [396, 406],
   // clinical order: abutment onto the fixture, abutment screw driven home (it turns as it threads in), then the crown
   seatAbutment: [408, 432], seatScrew: [430, 470], screwTurns: [440, 470], seatCrown: [470, 496], centre: [408, 496],
 };
@@ -127,7 +128,10 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
 
   // the whole assembly travels with the crown; it is hidden under the crown until the turn shows it
   const cyclesFrame = p.cycles && (p.cycles.frames === "all" || p.cycles.frames.includes(f)) ? f : null;
-  const show: Record<Part, number> = { Crown: crownOn, "Abutment screw": crownOn, Abutment: crownOn, "Implant fixture": crownOn };
+  const hidden = crownOn * (1 - r(f, 556, 566)); // the implant parts never show over the real crown once it has landed
+  const show: Record<Part, number> = { Crown: crownOn, "Abutment screw": hidden, Abutment: hidden, "Implant fixture": hidden };
+  // warm the zirconia toward the photo's crown near both swaps, so the tone change is gradual
+  const warm = Math.max(1 - r(f, 67, 130), r(f, 495, 547));
   const bgFilter = blur > 0 ? `blur(${14 * blur}px) brightness(${1 - 0.4 * blur}) saturate(${1 - 0.25 * blur})` : undefined;
   const crownPath = "M" + p.crownOutline.map(([x, y]) => `${x},${y}`).join(" L") + " Z";
   const gone = r(lift, 0.02, 0.25, 0, 1); // once the crown has left, its place in the (blurred) photo fills in
@@ -153,7 +157,7 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
         </ThreeCanvas>
       )}
       {cyclesFrame !== null && lit > 0.001 && (
-        <Img src={staticFile(`${p.cycles!.dir}/f${String(cyclesFrame).padStart(4, "0")}.png`)} style={{ position: "absolute", width: W, height: H, opacity: lit }} />
+        <Img src={staticFile(`${p.cycles!.dir}/f${String(cyclesFrame).padStart(4, "0")}.png`)} style={{ position: "absolute", width: W, height: H, opacity: lit, filter: warm > 0 ? `sepia(${0.28 * warm}) saturate(${1 + 0.15 * warm})` : undefined }} />
       )}
       {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {
         const to = toScreen(part, ANCHOR_Y[part], explode);
@@ -161,10 +165,42 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
         return <Label key={part} text={part} side={o.side ?? "left"} to={to} at={{ x: to.x + o.dx, y: to.y + o.dy }} start={T.labels[i]} fade={labelFade} />;
       })}
       <Img src={staticFile("brand/logo-white.png")} style={{ position: "absolute", top: 70, left: 60, width: 190, opacity: 0.92 }} />
-      <div style={{
-        position: "absolute", left: 60, bottom: 400, opacity: r(lift, 0.3, 0.8), fontFamily: "JetBrains Mono", fontSize: 22,
-        letterSpacing: 2, color: "#F7F8F6", textTransform: "uppercase", textShadow: "0 1px 3px rgba(0,0,0,.7)",
-      }}>Illustration · not to scale</div>
+      <Chip opacity={1 - r(lift, 0.05, 0.3)}>Real patient · shared with consent</Chip>
+      <Chip opacity={r(lift, 0.3, 0.8)}>3D illustration · not the patient's implant · not to scale</Chip>
+      <Hook f={f} />
+      <Handle f={f} />
     </AbsoluteFill>
+  );
+};
+
+const mono: React.CSSProperties = {
+  position: "absolute", left: 60, fontFamily: "JetBrains Mono", fontSize: 22, letterSpacing: 2,
+  color: "#F7F8F6", textTransform: "uppercase", textShadow: "0 1px 3px rgba(0,0,0,.7)",
+};
+const Chip: React.FC<{ opacity: number; children: React.ReactNode }> = ({ opacity, children }) =>
+  opacity > 0.001 ? <div style={{ ...mono, bottom: 400, opacity }}>{children}</div> : null;
+
+/** Mute-proof hook over the real photo, gone before the blur starts (kept clear of the crown). */
+const Hook: React.FC<{ f: number }> = ({ f }) => {
+  const o = r(f, 2, 10) * (1 - r(f, 58, 70));
+  if (o <= 0) return null;
+  return (
+    <div style={{ position: "absolute", left: 60, right: 140, top: 250, opacity: o, transform: `translateY(${(1 - r(f, 2, 14)) * 18}px)`,
+      fontFamily: "Oswald", fontWeight: 700, fontSize: 84, lineHeight: 1.02, color: "#F7F8F6", textTransform: "uppercase",
+      textShadow: "0 3px 14px rgba(28,34,32,.8)" }}>
+      What's <span style={{ fontFamily: "Instrument Serif", fontStyle: "italic", fontWeight: 400, textTransform: "none", color: colors.bronzeLight, fontSize: 96 }}>inside</span>
+      <br />an implant tooth?
+    </div>
+  );
+};
+
+/** Clinic handle and phone (from src/brand.ts) while the assembly settles back; gone again before the loop point. */
+const Handle: React.FC<{ f: number }> = ({ f }) => {
+  const o = r(f, 500, 515) * (1 - r(f, 575, 590));
+  if (o <= 0) return null;
+  return (
+    <div style={{ ...mono, bottom: 440, opacity: o, fontSize: 26, color: colors.bronzeLight }}>
+      {clinic.instagram} · Call / WhatsApp {clinic.phone}
+    </div>
   );
 };

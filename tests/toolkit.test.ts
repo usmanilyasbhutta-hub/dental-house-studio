@@ -37,7 +37,7 @@ describe("photo-layout briefs", () => {
   it("patient photos need consent outside public/", () => {
     const b = { ...load("briefs/examples/photo-annotate.yaml"), demo: false, clinical: true } as ReturnType<typeof load>;
     expect(errs(b).map((e) => e.rule)).toContain("consent");
-    const ok = { ...b, consent: { file: "assets/cases/x/consent.pdf", signed_on: "2026-11-01", scope: ["social-media" as const] } } as typeof b;
+    const ok = { ...b, consent: { kind: "written" as const, file: "assets/cases/x/consent.pdf", signed_on: "2026-11-01", scope: ["social-media" as const] } } as typeof b;
     expect(errs(ok)).toEqual([]);
     expect(errs({ ...ok, consent: { ...(ok as { consent: { file: string } }).consent, file: "public/consent.pdf" } } as typeof b).map((e) => e.rule)).toContain("consent");
   });

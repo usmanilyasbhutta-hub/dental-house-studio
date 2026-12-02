@@ -646,15 +646,16 @@ export const Label: React.FC<{ text: string; at: { x: number; y: number }; to: {
   return (
     <div style={{ position: "absolute", inset: 0, opacity: fade }}>
       <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
-        <line x1={lineFrom.x} y1={lineFrom.y} x2={to.x} y2={to.y} stroke="#F7F8F6" strokeWidth={2.2} strokeLinecap="round"
+        <line x1={lineFrom.x} y1={lineFrom.y} x2={to.x} y2={to.y} stroke={colors.bronzeLight} strokeWidth={2.4} strokeLinecap="round"
           strokeDasharray={len} strokeDashoffset={len * (1 - line)} style={{ filter: "drop-shadow(0 1px 2px rgba(0,0,0,.6))" }} />
         <circle cx={to.x} cy={to.y} r={5.5 * dot} fill={colors.bronzeLight} stroke="#F7F8F6" strokeWidth={1.5 * dot} />
       </svg>
       <div style={{
         position: "absolute", top: at.y - 30, left: side === "left" ? tx : undefined, right: side === "right" ? W - tx : undefined,
-        fontFamily: "Caveat", fontWeight: 700, fontSize: 58, color: "#F7F8F6", whiteSpace: "nowrap", lineHeight: 1,
-        textShadow: "0 2px 6px rgba(0,0,0,.55)",
-        clipPath: side === "left" ? `inset(-20px ${100 - write * 100}% -20px -20px)` : `inset(-20px -20px -20px ${100 - write * 100}%)`,
+        fontFamily: "Caveat", fontWeight: 700, fontSize: 58, color: colors.bronzeLight, whiteSpace: "nowrap", lineHeight: 1,
+        textShadow: "0 2px 8px rgba(28,34,32,.85)",
+        // handwriting goes left to right on both sides (owner, 2026-12-02: handwritten in brand colours)
+        clipPath: `inset(-20px ${100 - write * 100}% -20px -20px)`,
       }}>{text}</div>
     </div>
   );
