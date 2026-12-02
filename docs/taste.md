@@ -76,6 +76,7 @@ Strength: **firm** = treat as a rule · **lean** = default, offer an alternative
 
 | Date | About | Owner said | What changed | Ledger |
 |---|---|---|---|---|
+| 2026-12-02 | implant inside reel v2 (owner's re-edit, 23.5 s) | "I want it shorter. Music is more dramatic not related to clinical sense." | Cut to 16.7 s with speed ramps on the motion (lift/turn 2x, landing 2x), reading moments near real speed (labels 1.15x, caption 1.4x, offer card 1x); new calm felt-piano + pad score in E, no drones/hits/whooshes | firm: clinical videos get calm, clinical music (the cinematic layer is out, overrides the A+C pick); lean: shorter, ~15-17 s |
 | 2026-12-02 | implant reel sound pick | "A plus c" | Final score = piano + cello (E major → C# minor → E) plus the stretch option's whooshes, explode/landing hits and glass ticks on labels, retuned to E and mixed under the music | lean: calm musical score + subtle motion sound design (the stretch moved the baseline) |
 | 2026-12-02 | implant reel sound | "Sounds should be changed." | 3 original options made (A piano + cello, B marimba + soft pulse, C stretch: cinematic drone/whoosh/glass); owner picks | lean: the D-major bell/harp score is not it; waiting for the pick |
 | 2026-12-02 | implant reel posting rules | "Posting rules apply when we post as ad or simple reel." | Disclosure chips ("Real patient · shared with consent" / "3D illustration · not the patient's implant · not to scale"), hook line and handle on the organic reel too | firm: posting rules apply to ads and plain reels alike (also in CLAUDE.md) |
