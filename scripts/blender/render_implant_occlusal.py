@@ -135,7 +135,13 @@ nt = zr.node_tree
 tex = nt.nodes.new("ShaderNodeTexImage")
 tex.image = bpy.data.images.load(os.path.join(d, "albedo.png"))
 tex.interpolation = "Cubic"
-nt.links.new(tex.outputs["Color"], zb.inputs["Base Color"])
+# AgX rolls off saturation in the highlights; give it back so the crown keeps the patient's warm shade from the photo
+hs = nt.nodes.new("ShaderNodeHueSaturation")
+hs.inputs["Hue"].default_value = 0.515  # nudge red → yellow: the glaze picks up the cool studio light
+hs.inputs["Saturation"].default_value = 1.3
+hs.inputs["Value"].default_value = 0.95
+nt.links.new(tex.outputs["Color"], hs.inputs["Color"])
+nt.links.new(hs.outputs["Color"], zb.inputs["Base Color"])
 bw = nt.nodes.new("ShaderNodeRGBToBW")
 nt.links.new(tex.outputs["Color"], bw.inputs["Color"])
 bp = nt.nodes.new("ShaderNodeBump")

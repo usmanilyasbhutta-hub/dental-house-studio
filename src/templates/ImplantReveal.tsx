@@ -39,6 +39,8 @@ export type ImplantRevealProps = {
   /** Anatomic build: the patient's cusp tips read off the photo (px) and their height (mm above the central fossa),
    *  plus which way buccal / mesial point on screen. Without them a generic five-cusp rim is used. */
   crownCusps?: { x: number; y: number; h: number }[];
+  /** the patient's fissures traced on the photo (px): central, buccal and lingual grooves; depth d in mm */
+  crownGrooves?: { pts: [number, number][]; d: number }[];
   crownFacing?: { buccal: [number, number]; mesial: [number, number] };
 };
 
@@ -306,6 +308,22 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
   // occlusal relief: the patient's own cusps (gaussian lobes, so grooves and fossae fall between them),
   // rolling over the cusp ridges into the axial walls. Heights in mm relative to yTop.
   const cusps = (p.crownCusps ?? []).map((q) => ({ v: unproject(q.x, q.y), h: q.h }));
+  // fissures: soft rounded valleys along the patient's own groove lines (never knife-cut lines)
+  const grooves = (p.crownGrooves ?? []).map((g) => ({ v: g.pts.map(([x, y]) => unproject(x, y)), d: g.d }));
+  const gSig2 = 2 * Math.pow(meanR * 0.085, 2); // broad, soft valleys as on the photo
+  const fissure = (x: number, z: number) => {
+    let cut = 0;
+    for (const g of grooves) {
+      let best = Infinity;
+      for (let i = 0; i + 1 < g.v.length; i++) {
+        const a = g.v[i], b = g.v[i + 1], ex = b.x - a.x, ez = b.z - a.z;
+        const u = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1)));
+        best = Math.min(best, (x - a.x - u * ex) ** 2 + (z - a.z - u * ez) ** 2);
+      }
+      cut = Math.max(cut, g.d * Math.exp(-best / gSig2));
+    }
+    return cut;
+  };
   const spacing = cusps.length > 1 ? meanR * 0.62 : meanR;
   const sig2 = 2 * Math.pow(spacing * 0.5, 2);
   const generic = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
@@ -313,6 +331,7 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
     if (!cusps.length) return (g >= 0.55 ? 0.6 * generic[k] * g : 0) + [-0.8, -0.35, 0, -0.05, -0.35, -0.8][Math.min(5, Math.round(g * 5))];
     let h = -2.3; // central fossa depth (deep, as on the clinic crown: tall rounded cusps, a clear buccal-groove notch)
     for (const q of cusps) h += q.h * Math.exp(-((x - q.v.x) ** 2 + (z - q.v.z) ** 2) / sig2);
+    h -= fissure(x, z) * (1 - smooth(0.8, 1, g));
     return Math.min(h, 0.55) - 1.1 * Math.pow(smooth(0.55, 1, g), 1.5); // cusp ridges roll down to the walls
   };
 

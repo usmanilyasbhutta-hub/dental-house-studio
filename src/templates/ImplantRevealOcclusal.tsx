@@ -51,6 +51,14 @@ export const implantOcclusalDefaults: ImplantOcclusalProps = {
     { x: 750, y: 1000, h: 2.0 }, { x: 800, y: 1110, h: 1.8 }, { x: 772, y: 1222, h: 1.4 },
     { x: 585, y: 1078, h: 2.3 }, { x: 595, y: 1200, h: 2.1 },
   ],
+  // traced on a 2x gridded crop of the photo: central groove (mesial pit → central fossa → distal pit), the two
+  // buccal grooves out to the buccal notches, and the lingual groove
+  crownGrooves: [
+    { pts: [[688, 985], [690, 1030], [693, 1075], [703, 1130], [708, 1185], [712, 1240]], d: 0.6 },
+    { pts: [[703, 1125], [760, 1085], [830, 1050]], d: 0.4 },
+    { pts: [[708, 1150], [790, 1165], [858, 1172]], d: 0.35 },
+    { pts: [[700, 1130], [640, 1135], [560, 1140]], d: 0.3 },
+  ],
   crownFacing: { buccal: [1, 0], mesial: [0, -1] },
   crownBuild: "anatomic",
   section: { halfWidth: 130, gumAbove: 70, belowApex: 140 }, // unused in this view
