@@ -272,7 +272,9 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
   o.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
 
-  const yTop = 19.4, yCerv = 10.8; // occlusal table and cervical margin (mm, model space; abutment top ≈ 14.6)
+  // occlusal table and cervical margin (mm, model space). The margin sits on the abutment collar (widest r 2.13 at
+  // y 10.6–11.6; post r ≈ 1.4 up to 14.6), flush with its edge, like a real screw-retained implant crown.
+  const yTop = 18.9, yCerv = 11.45, COLLAR_R = 2.18;
   const P0 = new THREE.Vector3(0, yTop, 0).applyMatrix4(pivot.matrixWorld);
   const N = new THREE.Vector3(0, 1, 0).transformDirection(pivot.matrixWorld);
   const unproject = (x: number, y: number) => {
@@ -309,9 +311,9 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
   const generic = ring.map((q) => 0.5 + 0.5 * Math.cos(5 * Math.atan2(q.y - c.y, q.x - c.x)));
   const relief = (x: number, z: number, k: number, g: number) => {
     if (!cusps.length) return (g >= 0.55 ? 0.6 * generic[k] * g : 0) + [-0.8, -0.35, 0, -0.05, -0.35, -0.8][Math.min(5, Math.round(g * 5))];
-    let h = -1.9; // central fossa depth
+    let h = -2.3; // central fossa depth (deep, as on the clinic crown: tall rounded cusps, a clear buccal-groove notch)
     for (const q of cusps) h += q.h * Math.exp(-((x - q.v.x) ** 2 + (z - q.v.z) ** 2) / sig2);
-    return Math.min(h, 0.4) - 0.9 * Math.pow(smooth(0.62, 1, g), 1.3); // cusp ridges roll down to the walls
+    return Math.min(h, 0.55) - 1.1 * Math.pow(smooth(0.55, 1, g), 1.5); // cusp ridges roll down to the walls
   };
 
   // which way each ring point faces (screen space): buccal, lingual, mesial, distal
@@ -321,19 +323,21 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
     const b = (dx * fb[0] + dy * fb[1]) / l, m = (dx * fm[0] + dy * fm[1]) / l;
     return { buc: Math.max(0, b) ** 2, lin: Math.max(0, -b) ** 2, mes: Math.max(0, m) ** 2, dis: Math.max(0, -m) ** 2 };
   });
-  // molar contours: occlusal table narrow bucco-lingually (cusp ridges inside the outline), marginal ridges close to
-  // the contacts; height of contour in the cervical third buccally, middle third lingually, occlusal third at the
-  // contacts; then the cervical constriction down to a round margin on the abutment.
-  const TOP_ROWS = 22, WALL_ROWS = 30;
+  // molar contours, modelled on the owner's clinic zirconia crown photos (2026-12-02): a short, full body with
+  // rounded convex walls (occlusal table narrow bucco-lingually, marginal ridges close to the contacts; height of
+  // contour in the cervical third buccally, middle third lingually, occlusal third at the contacts), then a short
+  // implant emergence profile, gently concave like a trumpet bell, down to a round margin seated on the abutment collar.
+  // Below the height of contour one smooth curve: convex (the body rounds under, like a barrel) and then concave
+  // (the emergence flares in), meeting the collar vertically so the crown is flush with it. No edge or ledge.
+  const TOP_ROWS = 22, WALL_ROWS = 36;
+  const cerv = Math.min(0.6, COLLAR_R / meanR);
   const wallProfile = (k: number, t: number) => {
     const f = face[k], sum = f.buc + f.lin + f.mes + f.dis || 1;
-    const table = (0.8 * f.buc + 0.83 * f.lin + 0.93 * (f.mes + f.dis)) / sum;
-    const hoc = (0.38 * f.buc + 0.3 * f.lin + 0.14 * (f.mes + f.dis)) / sum;
-    // below the height of contour: an implant crown's emergence profile, a smooth S-curve in to a narrow round margin
-    const cerv = 0.5;
+    const table = (0.88 * f.buc + 0.9 * f.lin + 0.95 * (f.mes + f.dis)) / sum;
+    const hoc = (0.36 * f.buc + 0.28 * f.lin + 0.15 * (f.mes + f.dis)) / sum;
     if (t <= hoc) return table + (1 - table) * Math.sin((Math.PI / 2) * (t / hoc));
     const u = (t - hoc) / (1 - hoc);
-    return 1 - (1 - cerv) * (u * u * (3 - 2 * u));
+    return 1 - (1 - cerv) * (0.5 - 0.5 * Math.cos(Math.PI * Math.pow(u, 1.5)));
   };
   const tableOf = (k: number) => wallProfile(k, 0);
   const pos: number[] = [];
@@ -347,19 +351,30 @@ export function anatomicCrownGeometry(p: ImplantRevealProps) {
       if (row === TOP_ROWS) edgeY[k] = v.y;
       return v;
     }
-    const t = (row - TOP_ROWS) / WALL_ROWS, sc = wallProfile(k, t);
-    const f = face[k];
-    // the cervical margin follows the abutment: round, a touch higher interproximally
-    const w = smooth(0.35, 1, t);
-    const yC = yCerv + 0.5 * (f.mes + f.dis);
+    const t = (row - TOP_ROWS) / WALL_ROWS;
+    // buccal/lingual lobes: the wall bulges a little under each cusp and dips at the developmental grooves, fading
+    // toward the cervical third (breaks up the highlights the way a real crown's surface does)
+    const sc = wallProfile(k, t) * (1 + 0.035 * lobe[k] * (1 - smooth(0, 0.75, t)));
+    // the cervical margin follows the abutment collar: round and flat
+    const w = smooth(0.45, 1, t);
+    const yC = yCerv;
     const yE = edgeY[k];
     const dx = edge[k].x - C.x, dz = edge[k].z - C.z, l = Math.hypot(dx, dz) || 1;
     const shapeR = { x: dx * (1 - w) + (dx / l) * meanR * w, z: dz * (1 - w) + (dz / l) * meanR * w };
-    return new THREE.Vector3(C.x + shapeR.x * sc, yE + (yC - yE) * (0.7 * t + 0.3 * smooth(0, 1, t)), C.z + shapeR.z * sc); // no fold at the cusp ridges
+    // keeps descending as steeply as the cusp slopes at the table edge (a rounded ridge, never a shelf)
+    return new THREE.Vector3(C.x + shapeR.x * sc, yE + (yC - yE) * (0.5 * t + 0.5 * (1 - (1 - t) * (1 - t))), C.z + shapeR.z * sc);
   };
+  const lobe: number[] = [];
   { const v = at(0, 0); pos.push(v.x, v.y, v.z); }
   const ROWS = TOP_ROWS + WALL_ROWS;
-  for (let row = 1; row <= ROWS; row++) for (let k = 0; k < M; k++) { const v = at(k, row); pos.push(v.x, v.y, v.z); }
+  for (let row = 1; row <= ROWS; row++) {
+    if (row === TOP_ROWS + 1) {
+      const sm = edgeY.map((_, k) => (edgeY[(k + M - 2) % M] + edgeY[(k + M - 1) % M] + edgeY[k] + edgeY[(k + 1) % M] + edgeY[(k + 2) % M]) / 5);
+      const mean = sm.reduce((a, b) => a + b, 0) / M, dev = Math.max(...sm.map((y) => Math.abs(y - mean))) || 1;
+      sm.forEach((y, k) => (lobe[k] = (y - mean) / dev));
+    }
+    for (let k = 0; k < M; k++) { const v = at(k, row); pos.push(v.x, v.y, v.z); }
+  }
   const idx: number[] = [];
   // winding: outward-facing normals (checked against the camera at rest)
   for (let k = 0; k < M; k++) idx.push(0, 1 + ((k + 1) % M), 1 + k);

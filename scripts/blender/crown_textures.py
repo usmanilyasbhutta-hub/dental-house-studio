@@ -39,7 +39,11 @@ a = np.clip(a * k * 1.04 + np.array([4, 3, 0], np.float32), 0, 255)
 # keep every pixel on the crown's own shade: chroma pulled to the crown's median tint (no red gum streaks)
 med = np.median(rgb[m > 0], axis=0)
 tint = med / max(med @ np.array([0.299, 0.587, 0.114]), 1)
+# owner's clinic zirconia photos (2026-12-02): warm ivory, chroma ~(1.08, 0.995, 0.82). The intraoral light makes
+# the patient's crown read redder (~1.18), so the glazed crown leans toward the real zirconia's ivory.
+tint = 0.25 * tint + 0.75 * np.array([1.11, 1.0, 0.72], np.float32)
+a = np.clip(0.2 * a + 0.8 * a.mean(axis=-1, keepdims=True), 0, 255)  # drop the photo's red cast before re-tinting
 lum2 = a @ np.array([0.299, 0.587, 0.114], np.float32)
-a = np.clip(0.35 * a + 0.65 * lum2[..., None] * tint, 0, 255)
+a = np.clip(0.25 * a + 0.75 * lum2[..., None] * tint, 0, 255)
 Image.fromarray(a.astype(np.uint8)).save(out)
 print("albedo →", out)

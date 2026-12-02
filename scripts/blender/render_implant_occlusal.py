@@ -128,7 +128,7 @@ micro_bump(ti_body, b, 4000, 0.25)
 
 # zirconia: patient's own shade (albedo), translucent body (subsurface), glossy glaze (coat), high IOR
 zr, zb = principled("Zirconia", **{
-    "Roughness": 0.32, "IOR": 2.15, "Subsurface Weight": 0.35, "Subsurface Radius": (1.0, 0.85, 0.7),
+    "Roughness": 0.32, "IOR": 2.15, "Subsurface Weight": 0.35, "Subsurface Radius": (0.9, 0.8, 0.45),
     "Subsurface Scale": 0.8, "Coat Weight": 0.6, "Coat Roughness": 0.11, "Coat IOR": 1.52,
 })
 nt = zr.node_tree
