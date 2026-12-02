@@ -7,8 +7,9 @@ screw 14.3-15.7 s, crown 15.7-16.5 s, landing 17.3-18.8 s, loop at 20 s.
   A piano    warm felt piano + cello, E major -> C# minor -> back to E (calm, clinic-like)
   B marimba  marimba + soft pulse at 96 bpm, D major (light, modern explainer)
   C cinema   stretch: low drone, air whooshes on the lift/turn/explode, glass ticks on labels, deep landing hit
+  combo      the owner's pick (A + C): piano/cello score with C's whooshes, hits and glass ticks, in E
 
-Usage: python3 scripts/audio/implant_occlusal_options.py piano|marimba|cinema out.wav
+Usage: python3 scripts/audio/implant_occlusal_options.py piano|marimba|cinema|combo out.wav
 """
 import sys
 import wave
@@ -236,6 +237,26 @@ def option_cinema():
     glass("F#6", 17.5, 0.05)
 
 
+def option_combo():
+    """Owner pick 2026-12-02: "A plus c". Piano + cello score with the cinematic motion layer, retuned to E."""
+    option_piano()
+    drone("E2", 1.5, 18.0, 0.022)
+    whoosh(0.9, 1.3, 0.11)                      # into the lift
+    whoosh(3.2, 4.0, 0.07, rise=False, pan_from=-0.8, pan_to=0.8)  # the 360 turn
+    whoosh(6.4, 1.0, 0.13)
+    hit(7.4, 0.24)                              # explode
+    glass("A6", 7.45, 0.03)
+    for n, s, p in zip(("E6", "A6", "C#7", "E7"), LABELS, (0.35, -0.35, 0.35, -0.35)):
+        glass(n, s, 0.05, p)
+    glass("F#6", 13.6, 0.04)
+    for i in range(3):
+        glass("B5", 14.3 + i * 0.45, 0.035, 0.2 * (i - 1))
+    glass("E6", 15.8, 0.05)
+    whoosh(16.4, 1.0, 0.07, pan_from=0.6, pan_to=-0.6)
+    hit(17.4, 0.13)                             # lands back in the photo
+    glass("G#6", 17.5, 0.035)
+
+
 def reverb(x, sec=2.2, mix=0.22):
     n = int(sec * SR)
     t = np.arange(n) / SR
@@ -248,8 +269,8 @@ def reverb(x, sec=2.2, mix=0.22):
 
 
 style = sys.argv[1]
-{"piano": option_piano, "marimba": option_marimba, "cinema": option_cinema}[style]()
-mix = {"piano": 0.28, "marimba": 0.16, "cinema": 0.3}[style]
+{"piano": option_piano, "marimba": option_marimba, "cinema": option_cinema, "combo": option_combo}[style]()
+mix = {"piano": 0.28, "marimba": 0.16, "cinema": 0.3, "combo": 0.28}[style]
 L[:] = reverb(L, mix=mix)
 R[:] = reverb(R, mix=mix)
 fade = np.ones(N)
