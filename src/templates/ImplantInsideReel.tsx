@@ -15,12 +15,13 @@ import { ImplantRevealOcclusal, implantOcclusalDefaults, occlusalState, type Imp
 
 /** [source start, source end, speed]. Source = ImplantRevealOcclusal frames (30 fps). */
 const SEGMENTS: [number, number, number][] = [
-  [0, 60, 1.1], // hook on the real photo
-  [60, 222, 2.2], // lift + 360 turn
-  [222, 262, 1.5], // explode
-  [262, 400, 1.3], // labels: read
-  [400, 500, 1.6], // clinical reassembly + caption
-  [500, 599, 2.0], // lands back in the photo
+  [0, 60, 1.1], // hook on the real photo (reading speed)
+  [60, 222, 2.8], // lift + 360 turn
+  [222, 262, 1.8], // explode
+  [262, 330, 1.6], // labels write on
+  [330, 400, 1.4], // all four labels: read
+  [400, 500, 1.9], // clinical reassembly + caption
+  [500, 599, 2.4], // lands back in the photo
 ];
 const bounds = (() => {
   let t = 0;
@@ -30,10 +31,10 @@ const bounds = (() => {
     return { a, b, o0, o1: t };
   });
 })();
-export const MOTION_END = Math.round(bounds[bounds.length - 1].o1); // 373
-const OFFER: [number, number] = [MOTION_END, MOTION_END + 90];
-const SIGN: [number, number] = [OFFER[1], OFFER[1] + 36];
-export const IMPLANT_INSIDE_FRAMES = SIGN[1]; // 499 ≈ 16.6 s
+export const MOTION_END = Math.round(bounds[bounds.length - 1].o1); 
+const OFFER: [number, number] = [MOTION_END, MOTION_END + 78];
+const SIGN: [number, number] = [OFFER[1], OFFER[1] + 30];
+export const IMPLANT_INSIDE_FRAMES = SIGN[1]; // 429 ≈ 14.3 s (owner: "make it shorter")
 
 /** Reel frame → source frame of the 3D shot. */
 export function srcFrame(f: number) {
@@ -58,9 +59,12 @@ export const implantInsideDefaults: ImplantInsideProps = {
     ...implantOcclusalDefaults,
     hud: false,
     cycles: { dir: "cases/implant-molar-2026-12/cycles", frames: "all" },
+    // fixture label pulled further from the model (owner: "Fixture annotation is very close to fixture model")
+    labelOffsets: { ...implantOcclusalDefaults.labelOffsets, Crown: { dx: 245, dy: -60 }, "Implant fixture": { dx: -215, dy: -40, side: "right" } },
     subLabels: { Crown: "naya daant\n(zirconia)", "Abutment screw": "kasne wala screw", Abutment: "connector", "Implant fixture": "jabray ki haddi mein" },
   },
-  hook: { kicker: "• Dental implant · Sialkot", line: "Ye daant asli nahi hai.", accent: "andar dekhiye…" },
+  // owner, 2026-12-02: "First caption i think should be IMPLANT SE "DANT" KESE LAGTA HAI?"
+  hook: { kicker: "• Dental implant · Sialkot", line: 'Implant se "dant" kese lagta hai?', accent: "andar dekhiye…" },
   caption: ["Haddi ke saath jur jata hai –", "roz nikaalna nahi"],
   // owner's edit, 2026-12-02 (PKR 95,000 per tooth): confirm the price is current before posting
   offer: { title: "Implant + zirconia crown", price: 95000, unit: "per daant", cta: `WhatsApp "IMPLANT" · ${clinic.phone}`, nudge: "Kisi apne ka daant missing hai? Unhein bhejein" },

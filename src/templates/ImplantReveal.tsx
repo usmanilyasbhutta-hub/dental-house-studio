@@ -653,7 +653,7 @@ export const Label: React.FC<{ text: string; sub?: string; at: { x: number; y: n
       </svg>
       <div style={{
         position: "absolute", top: at.y - 30, left: side === "left" ? tx : undefined, right: side === "right" ? W - tx : undefined,
-        fontFamily: "Caveat", fontWeight: 700, fontSize: 58, color: colors.bronzeLight, whiteSpace: "nowrap", lineHeight: 1,
+        fontFamily: "Caveat", fontWeight: 700, fontSize: 52, color: colors.bronzeLight, whiteSpace: "nowrap", lineHeight: 1,
         textShadow: "0 2px 8px rgba(28,34,32,.85)",
         // handwriting goes left to right on both sides (owner, 2026-12-02: handwritten in brand colours)
         clipPath: `inset(-20px ${100 - write * 100}% -20px -20px)`,
@@ -661,7 +661,7 @@ export const Label: React.FC<{ text: string; sub?: string; at: { x: number; y: n
       {sub && (
         <div style={{
           position: "absolute", top: at.y + 34, left: side === "left" ? tx : undefined, right: side === "right" ? W - tx : undefined,
-          fontFamily: "Instrument Serif", fontStyle: "italic", fontSize: 38, lineHeight: 1.05, color: "#F7F8F6", whiteSpace: "pre",
+          fontFamily: "Instrument Serif", fontStyle: "italic", fontSize: 34, lineHeight: 1.05, color: "#F7F8F6", whiteSpace: "pre",
           textAlign: side === "right" ? "right" : "left", textShadow: "0 2px 8px rgba(28,34,32,.85)",
           opacity: r(f, start + T.write * 0.6, start + T.write + 10),
         }}>{sub}</div>

@@ -1,4 +1,4 @@
-"""Light background score for the "Implant inside" reel (ImplantInsideReel, 499 frames = 16.63 s).
+"""Light background score for the "Implant inside" reel (ImplantInsideReel, 429 frames = 14.3 s).
 
 Owner, 2026-12-02: "More light background score. Soft piano matching with annotations."
 Original, synthesised here (no samples, no licences). A quiet, bright piano arpeggio bed in E major (I-V-vi-IV) and a
@@ -13,14 +13,14 @@ import wave
 import numpy as np
 
 FPS, SR = 30, 48000
-SEGMENTS = [(0, 60, 1.1), (60, 222, 2.2), (222, 262, 1.5), (262, 400, 1.3), (400, 500, 1.6), (500, 599, 2.0)]
+SEGMENTS = [(0, 60, 1.1), (60, 222, 2.8), (222, 262, 1.8), (262, 330, 1.6), (330, 400, 1.4), (400, 500, 1.9), (500, 599, 2.4)]
 _b, _t = [], 0.0
 for a, b, sp in SEGMENTS:
     _b.append((a, b, _t, _t + (b - a) / sp))
     _t += (b - a) / sp
-MOTION_END = round(_t)  # 373
-OFFER, SIGN = MOTION_END, MOTION_END + 90
-DUR = (SIGN + 36) / FPS
+MOTION_END = round(_t)
+OFFER, SIGN = MOTION_END, MOTION_END + 78
+DUR = (SIGN + 30) / FPS
 
 
 def at(src):
