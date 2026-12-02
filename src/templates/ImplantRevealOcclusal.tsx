@@ -30,6 +30,12 @@ export type ImplantOcclusalProps = ImplantRevealProps & {
   /** Path-traced frames (scripts/blender/render_implant_occlusal.py): folder under public/ and which frames exist.
    *  Where present they replace the real-time zirconia/titanium; the exact-photo crown still handles the rest pose. */
   cycles?: { dir: string; frames: "all" | number[] };
+  /** Logo, disclosure chips, hook and handle. Off when a wrapper (ImplantInsideReel) draws its own. */
+  hud?: boolean;
+  /** Plain-language second line under each label, e.g. Roman Urdu. */
+  subLabels?: Partial<Record<Part, string>>;
+  /** Drive the shot from a wrapper's time map (source frame), beyond this composition's own length. */
+  frame?: number;
 };
 
 export const implantOcclusalDefaults: ImplantOcclusalProps = {
@@ -119,7 +125,8 @@ export function occlusalState(p: ImplantOcclusalProps, f: number) {
 }
 
 export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
-  const f = useCurrentFrame();
+  const cur = useCurrentFrame();
+  const f = p.frame ?? cur;
   const model = useModel(p.model, p); // builds the patient's crown at rest (straight-down view)
 
   const { lift, explode, blur, crownOn, labelFade, lit, pNow: pState } = occlusalState(p, f);
@@ -162,13 +169,15 @@ export const ImplantRevealOcclusal: React.FC<ImplantOcclusalProps> = (p) => {
       {(Object.keys(p.labelOffsets) as Part[]).map((part, i) => {
         const to = toScreen(part, ANCHOR_Y[part], explode);
         const o = p.labelOffsets[part];
-        return <Label key={part} text={part} side={o.side ?? "left"} to={to} at={{ x: to.x + o.dx, y: to.y + o.dy }} start={T.labels[i]} fade={labelFade} />;
+        return <Label key={part} text={part} sub={p.subLabels?.[part]} side={o.side ?? "left"} to={to} at={{ x: to.x + o.dx, y: to.y + o.dy }} start={T.labels[i]} fade={labelFade} frame={f} />;
       })}
+      {p.hud !== false && <>
       <Img src={staticFile("brand/logo-white.png")} style={{ position: "absolute", top: 70, left: 60, width: 190, opacity: 0.92 }} />
       <Chip opacity={1 - r(lift, 0.05, 0.3)}>Real patient · shared with consent</Chip>
       <Chip opacity={r(lift, 0.3, 0.8)}>3D illustration · not the patient's implant · not to scale</Chip>
       <Hook f={f} />
       <Handle f={f} />
+      </>}
     </AbsoluteFill>
   );
 };

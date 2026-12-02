@@ -16,6 +16,7 @@ import { LooksGallery, looksGalleryFrames } from "./fx/LooksGallery";
 import { photoSizes } from "./templates/PhotoLayout";
 import { ImplantReveal, IMPLANT_REVEAL_FRAMES, implantRevealDefaults } from "./templates/ImplantReveal";
 import { ImplantRevealOcclusal, IMPLANT_OCCLUSAL_FRAMES, implantOcclusalDefaults } from "./templates/ImplantRevealOcclusal";
+import { ImplantInsideReel, IMPLANT_INSIDE_FRAMES, implantInsideDefaults } from "./templates/ImplantInsideReel";
 
 loadBrandFonts();
 
@@ -48,6 +49,7 @@ export const Root: React.FC = () => (
     <Composition id="EffectsGallery3" component={EffectsGallery3} fps={video.fps} width={video.width} height={video.height} durationInFrames={effectsGallery3Frames} />
     <Composition id="ImplantReveal" component={ImplantReveal} fps={video.fps} width={video.width} height={video.height} durationInFrames={IMPLANT_REVEAL_FRAMES} defaultProps={implantRevealDefaults} />
     <Composition id="ImplantRevealOcclusal" component={ImplantRevealOcclusal} fps={video.fps} width={video.width} height={video.height} durationInFrames={IMPLANT_OCCLUSAL_FRAMES} defaultProps={implantOcclusalDefaults} />
+    <Composition id="ImplantInsideReel" component={ImplantInsideReel} fps={video.fps} width={video.width} height={video.height} durationInFrames={IMPLANT_INSIDE_FRAMES} defaultProps={implantInsideDefaults} />
     <Composition id="EffectsGallery" component={EffectsGallery} fps={video.fps} width={video.width} height={video.height} durationInFrames={galleryFrames} />
   </>
 );

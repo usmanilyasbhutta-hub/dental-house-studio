@@ -634,8 +634,9 @@ export const CameraRig: React.FC<{ dist: number }> = ({ dist }) => {
 };
 
 /** Handwritten label: Caveat written left→right, then a fine leader line drawn to the part. */
-export const Label: React.FC<{ text: string; at: { x: number; y: number }; to: { x: number; y: number }; start: number; fade: number; side: "left" | "right" }> = ({ text, at, to, start, fade, side }) => {
-  const f = useCurrentFrame();
+export const Label: React.FC<{ text: string; sub?: string; at: { x: number; y: number }; to: { x: number; y: number }; start: number; fade: number; side: "left" | "right"; frame?: number }> = ({ text, sub, at, to, start, fade, side, frame }) => {
+  const cur = useCurrentFrame();
+  const f = frame ?? cur;
   const write = r(f, start, start + T.write, 0, 1, Easing.linear);
   const line = r(f, start + T.write * 0.55, start + T.write + 8, 0, 1, out);
   const dot = r(f, start + T.write + 4, start + T.write + 10, 0, 1, out);
@@ -657,6 +658,14 @@ export const Label: React.FC<{ text: string; at: { x: number; y: number }; to: {
         // handwriting goes left to right on both sides (owner, 2026-12-02: handwritten in brand colours)
         clipPath: `inset(-20px ${100 - write * 100}% -20px -20px)`,
       }}>{text}</div>
+      {sub && (
+        <div style={{
+          position: "absolute", top: at.y + 34, left: side === "left" ? tx : undefined, right: side === "right" ? W - tx : undefined,
+          fontFamily: "Instrument Serif", fontStyle: "italic", fontSize: 38, lineHeight: 1.05, color: "#F7F8F6", whiteSpace: "pre",
+          textAlign: side === "right" ? "right" : "left", textShadow: "0 2px 8px rgba(28,34,32,.85)",
+          opacity: r(f, start + T.write * 0.6, start + T.write + 10),
+        }}>{sub}</div>
+      )}
     </div>
   );
 };
